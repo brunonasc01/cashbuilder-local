@@ -1,0 +1,12 @@
+Eu quero montar um sistema de gestão financeira incluindo:
+
+- Criacao de Orcamento
+- Cadastro de Transacoes (fluxo de caixa)
+- Cadastro de Conta Bancaria
+- Cadastro de despesas de cartao de credito
+- Criacao de Relatorios e Graficos 
+- Categorizacao dos gastos e receitas
+
+Porém ao invés de um sistema tradicional com backend e frontend, quero consolidar tudo numa pagina web offline e gravar a base num arquivo externo
+
+Considera isso viável?
