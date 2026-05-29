@@ -19,15 +19,15 @@ Implementação de uma SPA de gestão financeira pessoal em Vue 3 via ES Modules
     - Implementar funções utilitárias: `formatCurrency`, `formatDate`, `parseDate`, `getLast12Months`, `formatMonthLabel`
     - _Requisitos: 4.1, 8.6, 8.7_
 
-  - [-] 1.3 Implementar o roteador hash-based
+  - [x] 1.3 Implementar o roteador hash-based
     - Definir o mapa `ROUTES` com as 8 rotas da aplicação
     - Implementar `Router.init()`, `Router.navigate()` e `Router._syncFromHash()`
     - Bloquear navegação para rotas protegidas quando `store.isFileOpen === false`
     - Escutar evento `hashchange` para suporte aos botões voltar/avançar do navegador
     - _Requisitos: 8.1, 8.8_
 
-- [ ] 2. Camada de persistência e validação de schema
-  - [ ] 2.1 Implementar `FileSystemService` com criação, abertura e leitura de arquivo
+- [x] 2. Camada de persistência e validação de schema
+  - [x] 2.1 Implementar `FileSystemService` com criação, abertura e leitura de arquivo
     - Implementar `createNewFile()` usando `showSaveFilePicker` com schema vazio inicializado
     - Implementar `openExistingFile()` usando `showOpenFilePicker`
     - Implementar `readFile(handle)` com parse de JSON e lançamento de erros tipados (`JSON_INVALID`, `SCHEMA_INVALID`)
@@ -35,7 +35,7 @@ Implementação de uma SPA de gestão financeira pessoal em Vue 3 via ES Modules
     - Implementar tratamento de erros da File System Access API (`AbortError`, `NotAllowedError`, `NotFoundError`)
     - _Requisitos: 1.2, 1.3, 1.6, 1.7, 1.9, 9.6_
 
-  - [ ] 2.2 Implementar `validateSchema` e validadores de entidade no `FileSystemService`
+  - [x] 2.2 Implementar `validateSchema` e validadores de entidade no `FileSystemService`
     - Implementar `validateSchema(data)` verificando arrays obrigatórios e estrutura raiz
     - Implementar `_validateAccount`, `_validateCard` e `_validateTransaction` com verificação de campos obrigatórios e tipos
     - _Requisitos: 1.4, 9.1, 9.2_
@@ -46,7 +46,7 @@ Implementação de uma SPA de gestão financeira pessoal em Vue 3 via ES Modules
     - Verificar que `result.valid === false` e `result.message.length > 0` para todos os casos
     - **Valida: Requisitos 1.4, 9.1, 9.2**
 
-  - [ ] 2.4 Implementar `scheduleAutoSave` com debounce de 500ms no AppStore
+  - [x] 2.4 Implementar `scheduleAutoSave` com debounce de 500ms no AppStore
     - Implementar timer de debounce que chama `FileSystemService.writeFile` após 500ms de inatividade
     - Atualizar `meta.updatedAt` antes de cada gravação
     - Exibir notificação de erro via `NotificationService` em caso de falha, mantendo dados em memória
