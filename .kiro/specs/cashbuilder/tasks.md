@@ -6,7 +6,7 @@ Implementação de uma SPA de gestão financeira pessoal em Vue 3 via ES Modules
 
 ## Tasks
 
-- [ ] 1. Estrutura base do projeto e inicialização da aplicação
+- [x] 1. Estrutura base do projeto e inicialização da aplicação
   - [x] 1.1 Criar `index.html` com imports das bibliotecas locais e ponto de entrada do Vue 3
     - Incluir tags `<script type="module">` para Vue, Bootstrap e Chart.js a partir de `libs/`
     - Definir o elemento `<div id="app">` como mount point
@@ -19,7 +19,7 @@ Implementação de uma SPA de gestão financeira pessoal em Vue 3 via ES Modules
     - Implementar funções utilitárias: `formatCurrency`, `formatDate`, `parseDate`, `getLast12Months`, `formatMonthLabel`
     - _Requisitos: 4.1, 8.6, 8.7_
 
-  - [ ] 1.3 Implementar o roteador hash-based
+  - [-] 1.3 Implementar o roteador hash-based
     - Definir o mapa `ROUTES` com as 8 rotas da aplicação
     - Implementar `Router.init()`, `Router.navigate()` e `Router._syncFromHash()`
     - Bloquear navegação para rotas protegidas quando `store.isFileOpen === false`
