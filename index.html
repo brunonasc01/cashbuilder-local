@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CashBuilder</title>
+
+  <!-- Bootstrap 5 CSS -->
+  <link rel="stylesheet" href="libs/bootstrap.min.css" />
+  <!-- Bootstrap Icons -->
+  <link rel="stylesheet" href="libs/bootstrap-icons.css" />
+
+  <style>
+    body {
+      min-height: 100vh;
+      background-color: #f8f9fa;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Mount point do Vue 3 -->
+  <div id="app"></div>
+
+  <!-- Chart.js (UMD — deve ser carregado antes dos módulos ES) -->
+  <script src="libs/chart.umd.min.js"></script>
+
+  <!-- Bootstrap 5 JS (inclui Popper) -->
+  <script src="libs/bootstrap.bundle.min.js"></script>
+
+  <!-- Módulo principal da aplicação -->
+  <script type="module" src="app.js"></script>
+
+</body>
+</html>
