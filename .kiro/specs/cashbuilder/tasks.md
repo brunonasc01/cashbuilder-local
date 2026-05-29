@@ -7,13 +7,13 @@ Implementação de uma SPA de gestão financeira pessoal em Vue 3 via ES Modules
 ## Tasks
 
 - [ ] 1. Estrutura base do projeto e inicialização da aplicação
-  - [ ] 1.1 Criar `index.html` com imports das bibliotecas locais e ponto de entrada do Vue 3
+  - [x] 1.1 Criar `index.html` com imports das bibliotecas locais e ponto de entrada do Vue 3
     - Incluir tags `<script type="module">` para Vue, Bootstrap e Chart.js a partir de `libs/`
     - Definir o elemento `<div id="app">` como mount point
     - Incluir Bootstrap CSS e Bootstrap Icons
     - _Requisitos: 8.1, 8.6_
 
-  - [ ] 1.2 Criar `app.js` com o AppStore reativo e constantes globais
+  - [x] 1.2 Criar `app.js` com o AppStore reativo e constantes globais
     - Definir `store` com `reactive()` contendo `fileHandle`, `isFileOpen`, `isSaving`, `lastSaveError`, `data`, `currentRoute`, `notifications` e `confirmDialog`
     - Definir `CATEGORIAS_PADRAO` como constante imutável com as 11 categorias padrão
     - Implementar funções utilitárias: `formatCurrency`, `formatDate`, `parseDate`, `getLast12Months`, `formatMonthLabel`
