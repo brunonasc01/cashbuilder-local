@@ -52,8 +52,8 @@ Implementação de uma SPA de gestão financeira pessoal em Vue 3 via ES Modules
     - Exibir notificação de erro via `NotificationService` em caso de falha, mantendo dados em memória
     - _Requisitos: 1.5, 1.6_
 
-- [ ] 3. Serviços de validação, notificação e cálculo
-  - [ ] 3.1 Implementar `ValidationService` com validadores de formulário
+- [x] 3. Serviços de validação, notificação e cálculo
+  - [x] 3.1 Implementar `ValidationService` com validadores de formulário
     - Implementar `validateAccount`, `validateCard`, `validateTransaction`, `validateCategory` e `validateBudget`
     - Implementar `_isValidDate` para rejeitar datas semanticamente inválidas (ex.: 31/02)
     - Aplicar regra de unicidade case-insensitive em `validateCategory`
@@ -64,12 +64,12 @@ Implementação de uma SPA de gestão financeira pessoal em Vue 3 via ES Modules
     - Gerar nomes de categoria em variações de case (upper, lower, title) e verificar que o erro de unicidade é sempre retornado
     - **Valida: Requisitos 4.3, 4.4**
 
-  - [ ] 3.3 Implementar `NotificationService` com toasts e diálogo de confirmação
+  - [x] 3.3 Implementar `NotificationService` com toasts e diálogo de confirmação
     - Implementar `success`, `error` e `warning` com auto-remoção após 5 segundos
     - Implementar `confirm(message, title)` retornando `Promise<boolean>` via `store.confirmDialog`
     - _Requisitos: 8.5_
 
-  - [ ] 3.4 Implementar `CalculationService` com cálculos de saldo e período
+  - [x] 3.4 Implementar `CalculationService` com cálculos de saldo e período
     - Implementar `getAccountBalance(accountId, transactions)` — saldo efetivado
     - Implementar `getAccountProjectedBalance(accountId, transactions)` — saldo projetado com pendentes
     - Implementar `getCardInvoicePeriod(card, referenceDate)` — período de faturamento
@@ -94,7 +94,7 @@ Implementação de uma SPA de gestão financeira pessoal em Vue 3 via ES Modules
     - Gerar arrays mistos de transações com status variados e verificar que a soma inclui ambos os status
     - **Valida: Requisitos 6.3, 10.8**
 
-- [ ] 4. Checkpoint — Serviços implementados
+- [x] 4. Checkpoint — Serviços implementados
   - Garantir que todos os testes de propriedade dos serviços passam. Verificar manualmente os cálculos de saldo e período de faturamento com dados de exemplo. Perguntar ao usuário se há dúvidas antes de prosseguir.
 
 - [ ] 5. Componentes compartilhados e layout principal
