@@ -97,26 +97,26 @@ Implementação de uma SPA de gestão financeira pessoal em Vue 3 via ES Modules
 - [x] 4. Checkpoint — Serviços implementados
   - Garantir que todos os testes de propriedade dos serviços passam. Verificar manualmente os cálculos de saldo e período de faturamento com dados de exemplo. Perguntar ao usuário se há dúvidas antes de prosseguir.
 
-- [ ] 5. Componentes compartilhados e layout principal
-  - [ ] 5.1 Implementar componente `App` raiz com `NavBar`, `RouterView`, `ToastContainer` e `ConfirmDialog`
+- [x] 5. Componentes compartilhados e layout principal
+  - [x] 5.1 Implementar componente `App` raiz com `NavBar`, `RouterView`, `ToastContainer` e `ConfirmDialog`
     - Renderizar `NavBar` apenas quando `store.isFileOpen === true`
     - Implementar `RouterView` que resolve o componente atual via `Router.currentRoute`
     - Implementar `ToastContainer` consumindo `store.notifications` com auto-dismiss
     - Implementar `ConfirmDialog` modal que resolve a Promise de `store.confirmDialog`
     - _Requisitos: 8.1, 8.5_
 
-  - [ ] 5.2 Implementar componentes de formulário reutilizáveis: `CurrencyInput` e `DateInput`
+  - [x] 5.2 Implementar componentes de formulário reutilizáveis: `CurrencyInput` e `DateInput`
     - `CurrencyInput`: entrada numérica com formatação em R$ e validação de range
     - `DateInput`: entrada no formato DD/MM/AAAA com conversão interna para YYYY-MM-DD
     - _Requisitos: 8.7_
 
-  - [ ] 5.3 Implementar `ChartWrapper` com gerenciamento de ciclo de vida do Chart.js
+  - [x] 5.3 Implementar `ChartWrapper` com gerenciamento de ciclo de vida do Chart.js
     - Criar instância Chart.js em `onMounted`, destruir em `onUnmounted`
     - Atualizar gráfico via `watch` profundo nos dados com `chartInstance.update()`
     - Configurar tooltips com `formatCurrency` e legenda na posição `bottom`
     - _Requisitos: 7.5, 7.6, 7.7_
 
-  - [ ] 5.4 Garantir layout responsivo com Bootstrap 5 entre 320px e 1920px
+  - [x] 5.4 Garantir layout responsivo com Bootstrap 5 entre 320px e 1920px
     - Usar grid system do Bootstrap para todas as views
     - Aplicar `container` com `max-width` de 1920px centralizado
     - Verificar ausência de overflow horizontal em viewports estreitas

@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -11,12 +12,47 @@
   <link rel="stylesheet" href="libs/bootstrap-icons.css" />
 
   <style>
+    /* Req 8.4: impede barra de rolagem horizontal em qualquer largura de tela */
     body {
       min-height: 100vh;
       background-color: #f8f9fa;
+      overflow-x: hidden;
+    }
+
+    /*
+     * Req 8.4: centraliza o conteúdo com largura máxima de 1920px acima desse breakpoint.
+     * O wrapper #app-inner é aplicado pelo componente App via classe .app-wrapper.
+     * Abaixo de 1920px o layout usa 100% da largura via Bootstrap grid normalmente.
+     */
+    .app-wrapper {
+      max-width: 1920px;
+      margin-inline: auto;
+      width: 100%;
+    }
+
+    /*
+     * Garante que containers Bootstrap dentro do app-wrapper não ultrapassem
+     * a largura máxima definida (1920px), preservando o comportamento responsivo padrão.
+     */
+    .app-wrapper .container,
+    .app-wrapper .container-fluid,
+    .app-wrapper .container-xxl,
+    .app-wrapper .container-xl {
+      max-width: 100%;
+    }
+
+    /* Em telas muito largas (> 1920px) os containers internos ficam centrados pelo app-wrapper */
+    @media (min-width: 1920px) {
+
+      .app-wrapper .container,
+      .app-wrapper .container-xl,
+      .app-wrapper .container-xxl {
+        max-width: 1800px;
+      }
     }
   </style>
 </head>
+
 <body>
 
   <!-- Mount point do Vue 3 -->
@@ -32,4 +68,5 @@
   <script type="module" src="app.js"></script>
 
 </body>
+
 </html>

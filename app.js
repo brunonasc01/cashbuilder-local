@@ -2,7 +2,7 @@
  * app.js — CashBuilder SPA
  * Vue 3 via ES Modules nativos (sem build step)
  */
-import { createApp, reactive } from './libs/vue.esm-browser.js'
+import { createApp, reactive, ref, computed, watch, onMounted, onUnmounted } from './libs/vue.esm-browser.js'
 
 // ============================================================
 // CONSTANTES GLOBAIS
@@ -1354,13 +1354,1005 @@ function scheduleAutoSave() {
 }
 
 // ============================================================
-// INICIALIZAÇÃO DA APLICAÇÃO (placeholder — expandido nas próximas tarefas)
+// COMPONENTES VUE 3
 // ============================================================
 
-Router.init()
+/**
+ * NavBar — barra de navegação principal da aplicação.
+ *
+ * Renderizada apenas quando store.isFileOpen === true.
+ * Exibe links de navegação para todas as seções protegidas e um indicador
+ * de salvamento (spinner) quando store.isSaving === true.
+ *
+ * Req 8.1: navegação client-side entre seções sem recarregar a página.
+ * Req 8.5: indicador visual de estado de salvamento.
+ */
+const NavBar = {
+    setup() {
+        const navLinks = [
+            { route: 'dashboard', label: 'Dashboard', icon: 'bi-speedometer2' },
+            { route: 'accounts', label: 'Contas', icon: 'bi-bank' },
+            { route: 'cards', label: 'Cartões', icon: 'bi-credit-card' },
+            { route: 'transactions', label: 'Transações', icon: 'bi-arrow-left-right' },
+            { route: 'budget', label: 'Orçamento', icon: 'bi-pie-chart' },
+            { route: 'reports', label: 'Relatórios', icon: 'bi-bar-chart-line' },
+            { route: 'settings', label: 'Configurações', icon: 'bi-gear' },
+        ]
 
-const app = createApp({
-    template: '<div>CashBuilder carregando...</div>',
-})
+        const currentRoute = computed(() => store.currentRoute)
+        const isSaving = computed(() => store.isSaving)
+
+        function navigate(route) {
+            Router.navigate(route)
+            // Fecha o menu mobile após navegação
+            const navCollapse = document.getElementById('navbarMain')
+            if (navCollapse && navCollapse.classList.contains('show')) {
+                const bsCollapse = bootstrap.Collapse.getInstance(navCollapse)
+                if (bsCollapse) bsCollapse.hide()
+            }
+        }
+
+        function isActive(route) {
+            return currentRoute.value === route
+        }
+
+        return { navLinks, currentRoute, isSaving, navigate, isActive }
+    },
+
+    template: `
+        <nav class="navbar navbar-expand-lg navbar-dark bg-dark shadow-sm">
+            <div class="container-fluid">
+                <a class="navbar-brand fw-bold d-flex align-items-center gap-2" href="#dashboard" @click.prevent="navigate('dashboard')">
+                    <i class="bi bi-cash-stack fs-5"></i>
+                    CashBuilder
+                </a>
+
+                <div class="d-flex align-items-center gap-2 order-lg-last">
+                    <!-- Indicador de salvamento -->
+                    <span v-if="isSaving" class="text-light d-flex align-items-center gap-1 small">
+                        <span class="spinner-border spinner-border-sm" role="status" aria-label="Salvando..."></span>
+                        <span class="d-none d-sm-inline">Salvando...</span>
+                    </span>
+
+                    <!-- Botão hamburger (mobile) -->
+                    <button
+                        class="navbar-toggler"
+                        type="button"
+                        data-bs-toggle="collapse"
+                        data-bs-target="#navbarMain"
+                        aria-controls="navbarMain"
+                        aria-expanded="false"
+                        aria-label="Alternar navegação"
+                    >
+                        <span class="navbar-toggler-icon"></span>
+                    </button>
+                </div>
+
+                <div class="collapse navbar-collapse" id="navbarMain">
+                    <ul class="navbar-nav me-auto mb-2 mb-lg-0">
+                        <li v-for="link in navLinks" :key="link.route" class="nav-item">
+                            <a
+                                class="nav-link d-flex align-items-center gap-1"
+                                :class="{ active: isActive(link.route) }"
+                                :href="'#' + link.route"
+                                @click.prevent="navigate(link.route)"
+                            >
+                                <i :class="['bi', link.icon]"></i>
+                                {{ link.label }}
+                            </a>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+        </nav>
+    `,
+}
+
+/**
+ * RouterView — componente dinâmico que renderiza a view correspondente à rota atual.
+ *
+ * Resolve o componente atual a partir de Router.currentRoute.value consultando
+ * o mapa ROUTES e renderiza com <component :is="...">. Cada view é registrada
+ * globalmente no app Vue e referenciada pelo nome em ROUTES.
+ *
+ * Req 8.1: renderização dinâmica da view ativa sem recarregar a página.
+ */
+const RouterView = {
+    setup() {
+        const currentComponent = computed(() => {
+            const routeName = store.currentRoute
+            return ROUTES[routeName] ?? ROUTES['welcome']
+        })
+
+        return { currentComponent }
+    },
+
+    template: `<component :is="currentComponent" />`,
+}
+
+/**
+ * ToastContainer — exibe notificações em pilha no canto superior direito.
+ *
+ * Consome store.notifications (array de { id, type, message }).
+ * A remoção automática após 5s é gerenciada pelo NotificationService._push(),
+ * aqui apenas o dismiss manual é implementado.
+ *
+ * Req 8.5: notificações visíveis entre 3 e 10 segundos, não sobrepostas por outros elementos.
+ */
+const ToastContainer = {
+    setup() {
+        const notifications = computed(() => store.notifications)
+
+        function dismiss(id) {
+            const index = store.notifications.findIndex(n => n.id === id)
+            if (index !== -1) {
+                store.notifications.splice(index, 1)
+            }
+        }
+
+        function toastClass(type) {
+            switch (type) {
+                case 'success': return 'text-bg-success'
+                case 'error': return 'text-bg-danger'
+                case 'warning': return 'text-bg-warning'
+                case 'info': return 'text-bg-info'
+                default: return 'text-bg-secondary'
+            }
+        }
+
+        function toastIcon(type) {
+            switch (type) {
+                case 'success': return 'bi-check-circle-fill'
+                case 'error': return 'bi-x-circle-fill'
+                case 'warning': return 'bi-exclamation-triangle-fill'
+                case 'info': return 'bi-info-circle-fill'
+                default: return 'bi-bell-fill'
+            }
+        }
+
+        return { notifications, dismiss, toastClass, toastIcon }
+    },
+
+    template: `
+        <div
+            class="toast-container position-fixed bottom-0 end-0 p-3"
+            style="z-index: 1100;"
+            aria-live="polite"
+            aria-atomic="false"
+        >
+            <div
+                v-for="notification in notifications"
+                :key="notification.id"
+                class="toast show d-flex align-items-center border-0 mb-2"
+                :class="toastClass(notification.type)"
+                role="alert"
+                aria-live="assertive"
+                aria-atomic="true"
+            >
+                <div class="toast-body d-flex align-items-center gap-2">
+                    <i :class="['bi', toastIcon(notification.type), 'flex-shrink-0']"></i>
+                    <span>{{ notification.message }}</span>
+                </div>
+                <button
+                    type="button"
+                    class="btn-close btn-close-white me-2 m-auto ms-auto"
+                    :aria-label="'Fechar notificação: ' + notification.message"
+                    @click="dismiss(notification.id)"
+                ></button>
+            </div>
+        </div>
+    `,
+}
+
+/**
+ * ConfirmDialog — diálogo de confirmação modal controlado por store.confirmDialog.
+ *
+ * Quando store.confirmDialog não é null, exibe um modal Bootstrap com a mensagem
+ * e título definidos. Os botões "Confirmar" e "Cancelar" resolvem a Promise exposta
+ * via store.confirmDialog.resolve(boolean).
+ *
+ * A instância do Bootstrap Modal é criada uma vez em onMounted e controlada
+ * programaticamente via watch em store.confirmDialog para garantir reatividade.
+ *
+ * Req 8.5: modal não sobreposto por outros elementos interativos.
+ */
+const ConfirmDialog = {
+    setup() {
+        const modalEl = ref(null)
+        let modalInstance = null
+
+        const dialogState = computed(() => store.confirmDialog)
+
+        onMounted(() => {
+            if (modalEl.value) {
+                modalInstance = new bootstrap.Modal(modalEl.value, {
+                    backdrop: 'static',
+                    keyboard: false,
+                })
+            }
+        })
+
+        onUnmounted(() => {
+            if (modalInstance) {
+                modalInstance.dispose()
+                modalInstance = null
+            }
+        })
+
+        watch(dialogState, (newVal) => {
+            if (!modalInstance) return
+            if (newVal !== null) {
+                modalInstance.show()
+            } else {
+                modalInstance.hide()
+            }
+        })
+
+        function confirm() {
+            if (store.confirmDialog) {
+                store.confirmDialog.resolve(true)
+                store.confirmDialog = null
+            }
+        }
+
+        function cancel() {
+            if (store.confirmDialog) {
+                store.confirmDialog.resolve(false)
+                store.confirmDialog = null
+            }
+        }
+
+        return { modalEl, dialogState, confirm, cancel }
+    },
+
+    template: `
+        <div
+            ref="modalEl"
+            class="modal fade"
+            tabindex="-1"
+            role="dialog"
+            aria-labelledby="confirmDialogTitle"
+            aria-modal="true"
+        >
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title" id="confirmDialogTitle">
+                            {{ dialogState?.title ?? 'Confirmar' }}
+                        </h5>
+                        <button
+                            type="button"
+                            class="btn-close"
+                            aria-label="Fechar"
+                            @click="cancel"
+                        ></button>
+                    </div>
+                    <div class="modal-body">
+                        <p class="mb-0">{{ dialogState?.message }}</p>
+                    </div>
+                    <div class="modal-footer">
+                        <button
+                            type="button"
+                            class="btn btn-secondary"
+                            @click="cancel"
+                        >
+                            <i class="bi bi-x-lg me-1"></i>
+                            Cancelar
+                        </button>
+                        <button
+                            type="button"
+                            class="btn btn-primary"
+                            @click="confirm"
+                        >
+                            <i class="bi bi-check-lg me-1"></i>
+                            Confirmar
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    `,
+}
+
+// ============================================================
+// COMPONENTES REUTILIZÁVEIS DE FORMULÁRIO
+// ============================================================
+
+/**
+ * CurrencyInput — campo de entrada monetária com formatação em R$.
+ *
+ * Comportamento:
+ * - Exibe o valor formatado em R$ 1.234,56 quando o campo perde o foco.
+ * - Exibe o valor numérico bruto quando o campo recebe foco (para edição fácil).
+ * - Emite `update:modelValue` com o valor numérico parseado.
+ * - Valida o range configurável via props `min` e `max`.
+ * - Exibe mensagem de validação abaixo do campo quando fora do range.
+ *
+ * Props:
+ *   modelValue {number}  — valor numérico (v-model)
+ *   label      {string}  — rótulo do campo
+ *   id         {string}  — atributo id do input
+ *   min        {number}  — valor mínimo permitido (padrão: 0.01)
+ *   max        {number}  — valor máximo permitido (padrão: 9999999.99)
+ *   required   {boolean} — campo obrigatório
+ *   disabled   {boolean} — campo desabilitado
+ *
+ * Req 8.7: formatação monetária no padrão brasileiro (R$ 1.234,56).
+ */
+const CurrencyInput = {
+    props: {
+        modelValue: {
+            type: Number,
+            default: null,
+        },
+        label: {
+            type: String,
+            default: '',
+        },
+        id: {
+            type: String,
+            default: () => `currency-input-${crypto.randomUUID().slice(0, 8)}`,
+        },
+        min: {
+            type: Number,
+            default: 0.01,
+        },
+        max: {
+            type: Number,
+            default: 9999999.99,
+        },
+        required: {
+            type: Boolean,
+            default: false,
+        },
+        disabled: {
+            type: Boolean,
+            default: false,
+        },
+    },
+
+    emits: ['update:modelValue'],
+
+    setup(props, { emit }) {
+        // Controla o texto exibido no input
+        const displayValue = ref('')
+        // Controla se o campo está em modo edição (foco ativo)
+        const isFocused = ref(false)
+        // Mensagem de validação de range
+        const validationError = ref('')
+
+        /**
+         * Parseia uma string que pode estar no formato brasileiro (1.234,56)
+         * ou no formato numérico simples (1234.56), retornando um number.
+         * Retorna NaN se a string não representar um número válido.
+         *
+         * @param {string} str
+         * @returns {number}
+         */
+        function parseInput(str) {
+            if (!str || str.trim() === '') return NaN
+            // Remove espaços e o símbolo R$
+            let cleaned = str.replace(/R\$\s?/g, '').trim()
+            // Detecta formato brasileiro: ponto como separador de milhar, vírgula como decimal
+            // Ex.: "1.234,56" ou "1234,56"
+            if (/^\d{1,3}(\.\d{3})*(,\d{0,2})?$/.test(cleaned)) {
+                cleaned = cleaned.replace(/\./g, '').replace(',', '.')
+            } else {
+                // Tenta formato com vírgula simples como decimal: "1234,56"
+                cleaned = cleaned.replace(',', '.')
+            }
+            const parsed = parseFloat(cleaned)
+            return parsed
+        }
+
+        /**
+         * Valida se o valor numérico está dentro do range [min, max].
+         * Atualiza validationError reativamente.
+         *
+         * @param {number} value
+         */
+        function validateRange(value) {
+            if (isNaN(value) || value === null) {
+                validationError.value = ''
+                return
+            }
+            if (value < props.min || value > props.max) {
+                validationError.value = `O valor deve estar entre ${formatCurrency(props.min)} e ${formatCurrency(props.max)}.`
+            } else {
+                validationError.value = ''
+            }
+        }
+
+        // Sincroniza displayValue quando modelValue muda externamente
+        watch(
+            () => props.modelValue,
+            (newVal) => {
+                // Só atualiza se o campo não estiver em foco (evita sobrescrever digitação)
+                if (!isFocused.value) {
+                    if (newVal === null || newVal === undefined || isNaN(newVal)) {
+                        displayValue.value = ''
+                    } else {
+                        displayValue.value = formatCurrency(newVal)
+                    }
+                }
+            },
+            { immediate: true }
+        )
+
+        function onFocus() {
+            isFocused.value = true
+            // Mostra o valor numérico bruto para facilitar a edição
+            const currentValue = parseInput(displayValue.value)
+            if (!isNaN(currentValue)) {
+                // Usa vírgula como separador decimal (padrão pt-BR para edição)
+                displayValue.value = String(currentValue).replace('.', ',')
+            } else {
+                displayValue.value = ''
+            }
+        }
+
+        function onBlur() {
+            isFocused.value = false
+            const parsed = parseInput(displayValue.value)
+
+            if (displayValue.value.trim() === '' || isNaN(parsed)) {
+                displayValue.value = ''
+                validationError.value = ''
+                emit('update:modelValue', null)
+                return
+            }
+
+            // Arredonda para 2 casas decimais para evitar imprecisões de ponto flutuante
+            const rounded = Math.round(parsed * 100) / 100
+            validateRange(rounded)
+            displayValue.value = formatCurrency(rounded)
+            emit('update:modelValue', rounded)
+        }
+
+        function onInput(event) {
+            // Permite apenas dígitos, vírgula e ponto durante a digitação
+            displayValue.value = event.target.value
+        }
+
+        const inputId = computed(() => props.id)
+        const errorId = computed(() => `${props.id}-error`)
+        const hasError = computed(() => validationError.value !== '')
+
+        return {
+            displayValue,
+            validationError,
+            hasError,
+            inputId,
+            errorId,
+            onFocus,
+            onBlur,
+            onInput,
+        }
+    },
+
+    template: `
+        <div class="mb-3">
+            <label
+                v-if="label"
+                :for="inputId"
+                class="form-label"
+            >
+                {{ label }}
+                <span v-if="required" class="text-danger ms-1" aria-hidden="true">*</span>
+            </label>
+            <div class="input-group" :class="{ 'has-validation': hasError }">
+                <span class="input-group-text">R$</span>
+                <input
+                    :id="inputId"
+                    type="text"
+                    inputmode="decimal"
+                    class="form-control"
+                    :class="{ 'is-invalid': hasError }"
+                    :value="displayValue"
+                    :required="required"
+                    :disabled="disabled"
+                    :aria-describedby="hasError ? errorId : undefined"
+                    :aria-invalid="hasError ? 'true' : undefined"
+                    placeholder="0,00"
+                    @focus="onFocus"
+                    @blur="onBlur"
+                    @input="onInput"
+                />
+                <div
+                    v-if="hasError"
+                    :id="errorId"
+                    class="invalid-feedback"
+                    role="alert"
+                >
+                    {{ validationError }}
+                </div>
+            </div>
+        </div>
+    `,
+}
+
+/**
+ * DateInput — campo de entrada de data com máscara DD/MM/AAAA.
+ *
+ * Comportamento:
+ * - Aceita entrada do usuário no formato DD/MM/AAAA.
+ * - Aplica máscara automática enquanto o usuário digita (insere '/' nas posições corretas).
+ * - Valida semanticamente a data (ex.: rejeita 31/02/2024).
+ * - Armazena e emite o valor no formato ISO YYYY-MM-DD (formato interno).
+ * - Exibe mensagem de erro abaixo do campo se a data for inválida.
+ * - Aceita `modelValue` no formato YYYY-MM-DD via v-model.
+ *
+ * Props:
+ *   modelValue {string}  — data no formato YYYY-MM-DD (v-model)
+ *   label      {string}  — rótulo do campo
+ *   id         {string}  — atributo id do input
+ *   required   {boolean} — campo obrigatório
+ *   disabled   {boolean} — campo desabilitado
+ *
+ * Req 8.7: datas exibidas no formato DD/MM/AAAA.
+ * Req 5.2: rejeitar datas semanticamente inválidas.
+ */
+const DateInput = {
+    props: {
+        modelValue: {
+            type: String,
+            default: '',
+        },
+        label: {
+            type: String,
+            default: '',
+        },
+        id: {
+            type: String,
+            default: () => `date-input-${crypto.randomUUID().slice(0, 8)}`,
+        },
+        required: {
+            type: Boolean,
+            default: false,
+        },
+        disabled: {
+            type: Boolean,
+            default: false,
+        },
+    },
+
+    emits: ['update:modelValue'],
+
+    setup(props, { emit }) {
+        // O texto exibido ao usuário no formato DD/MM/AAAA
+        const displayValue = ref('')
+        // Mensagem de erro de validação
+        const validationError = ref('')
+
+        /**
+         * Verifica se uma data no formato DD/MM/AAAA é semanticamente válida.
+         * Reutiliza a lógica do ValidationService._isValidDate para consistência.
+         *
+         * @param {string} ddmmyyyy
+         * @returns {boolean}
+         */
+        function isValidDate(ddmmyyyy) {
+            if (!ddmmyyyy || typeof ddmmyyyy !== 'string') return false
+            const match = ddmmyyyy.match(/^(\d{2})\/(\d{2})\/(\d{4})$/)
+            if (!match) return false
+
+            const day = parseInt(match[1], 10)
+            const month = parseInt(match[2], 10)
+            const year = parseInt(match[3], 10)
+
+            if (month < 1 || month > 12) return false
+
+            // Usa overflow do construtor Date para detectar datas inválidas
+            const date = new Date(year, month - 1, day)
+            return (
+                date.getFullYear() === year &&
+                date.getMonth() === month - 1 &&
+                date.getDate() === day
+            )
+        }
+
+        /**
+         * Aplica a máscara DD/MM/AAAA sobre uma string de dígitos brutos.
+         * Insere '/' automaticamente após o dia (posição 2) e o mês (posição 4).
+         *
+         * @param {string} digits — String contendo apenas dígitos
+         * @returns {string} String com a máscara aplicada
+         */
+        function applyMask(digits) {
+            // Limita a 8 dígitos (DDMMAAAA)
+            const d = digits.slice(0, 8)
+            if (d.length <= 2) return d
+            if (d.length <= 4) return `${d.slice(0, 2)}/${d.slice(2)}`
+            return `${d.slice(0, 2)}/${d.slice(2, 4)}/${d.slice(4)}`
+        }
+
+        // Sincroniza displayValue quando modelValue (YYYY-MM-DD) muda externamente
+        watch(
+            () => props.modelValue,
+            (newVal) => {
+                if (!newVal || typeof newVal !== 'string') {
+                    displayValue.value = ''
+                    return
+                }
+                // Converte YYYY-MM-DD para DD/MM/AAAA
+                const converted = formatDate(newVal)
+                // Só atualiza se o valor exibido for diferente (evita loop)
+                if (converted !== displayValue.value) {
+                    displayValue.value = converted
+                }
+            },
+            { immediate: true }
+        )
+
+        function onInput(event) {
+            const rawInput = event.target.value
+            // Extrai apenas dígitos do que foi digitado
+            const digitsOnly = rawInput.replace(/\D/g, '')
+            const masked = applyMask(digitsOnly)
+
+            displayValue.value = masked
+            // Força a atualização do DOM de forma imperativa para que o cursor não salte
+            event.target.value = masked
+
+            // Valida e emite apenas quando a data está completa (10 chars: DD/MM/AAAA)
+            if (masked.length === 10) {
+                if (isValidDate(masked)) {
+                    validationError.value = ''
+                    emit('update:modelValue', parseDate(masked))
+                } else {
+                    validationError.value = 'Data inválida. Verifique se o dia, mês e ano existem no calendário.'
+                    emit('update:modelValue', '')
+                }
+            } else {
+                // Data incompleta — limpa o erro e emite string vazia
+                validationError.value = ''
+                emit('update:modelValue', '')
+            }
+        }
+
+        function onBlur() {
+            // Na perda de foco, valida novamente se há algo digitado mas incompleto
+            if (displayValue.value.length > 0 && displayValue.value.length < 10) {
+                validationError.value = 'Data incompleta. Use o formato DD/MM/AAAA.'
+                emit('update:modelValue', '')
+            }
+        }
+
+        const inputId = computed(() => props.id)
+        const errorId = computed(() => `${props.id}-error`)
+        const hasError = computed(() => validationError.value !== '')
+
+        return {
+            displayValue,
+            validationError,
+            hasError,
+            inputId,
+            errorId,
+            onInput,
+            onBlur,
+        }
+    },
+
+    template: `
+        <div class="mb-3">
+            <label
+                v-if="label"
+                :for="inputId"
+                class="form-label"
+            >
+                {{ label }}
+                <span v-if="required" class="text-danger ms-1" aria-hidden="true">*</span>
+            </label>
+            <input
+                :id="inputId"
+                type="text"
+                inputmode="numeric"
+                class="form-control"
+                :class="{ 'is-invalid': hasError }"
+                :value="displayValue"
+                :required="required"
+                :disabled="disabled"
+                :aria-describedby="hasError ? errorId : undefined"
+                :aria-invalid="hasError ? 'true' : undefined"
+                maxlength="10"
+                placeholder="DD/MM/AAAA"
+                autocomplete="off"
+                @input="onInput"
+                @blur="onBlur"
+            />
+            <div
+                v-if="hasError"
+                :id="errorId"
+                class="invalid-feedback"
+                role="alert"
+            >
+                {{ validationError }}
+            </div>
+        </div>
+    `,
+}
+
+/**
+ * ChartWrapper — encapsula o ciclo de vida de uma instância Chart.js em um componente Vue 3.
+ *
+ * Responsabilidades:
+ * - Cria a instância Chart.js sobre o <canvas> após o componente ser montado (onMounted).
+ * - Atualiza o gráfico de forma reativa via watch profundo nos dados recebidos via prop.
+ * - Destrói a instância Chart.js quando o componente é desmontado (onUnmounted),
+ *   evitando memory leaks.
+ *
+ * Props:
+ *   type    {string} — Tipo do gráfico Chart.js (ex.: 'bar', 'pie', 'line').
+ *   data    {Object} — Objeto de dados Chart.js ({ labels, datasets }).
+ *   options {Object} — Opções adicionais do Chart.js (mescladas com as padrão).
+ *
+ * Configurações padrão aplicadas:
+ * - responsive: true, maintainAspectRatio: false
+ * - Legenda posicionada na parte inferior (plugins.legend.position: 'bottom')
+ * - Tooltip formatado com formatCurrency (plugins.tooltip.callbacks.label)
+ * - As `options` recebidas via prop sobrepõem as configurações padrão via spread.
+ *
+ * Req 7.5: gráfico de pizza de despesas por categoria com tooltips formatados.
+ * Req 7.6: gráfico de barras de receitas vs despesas (12 meses) com tooltips.
+ * Req 7.7: gráfico de linha de evolução do saldo líquido com tooltips.
+ */
+const ChartWrapper = {
+    props: ['type', 'data', 'options'],
+
+    template: `<canvas ref="canvas"></canvas>`,
+
+    setup(props) {
+        const canvas = ref(null)
+        /** @type {import('chart.js').Chart|null} */
+        let chartInstance = null
+
+        onMounted(() => {
+            // Chart é exposto como global UMD pelo script carregado antes do módulo ES
+            chartInstance = new Chart(canvas.value, {
+                type: props.type,
+                data: props.data,
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            position: 'bottom',
+                        },
+                        tooltip: {
+                            callbacks: {
+                                /**
+                                 * Formata o label do tooltip no padrão monetário brasileiro.
+                                 * ctx.parsed.y é usado para gráficos cartesianos (bar, line);
+                                 * ctx.parsed é o valor direto para gráficos radiais (pie, doughnut).
+                                 *
+                                 * @param {import('chart.js').TooltipItem} ctx
+                                 * @returns {string}
+                                 */
+                                label: (ctx) => formatCurrency(ctx.parsed.y ?? ctx.parsed),
+                            },
+                        },
+                    },
+                    // As opções específicas do gráfico sobrepõem as configurações padrão acima
+                    ...props.options,
+                },
+            })
+        })
+
+        // Observa mudanças profundas nos dados e atualiza o gráfico de forma incremental,
+        // evitando a destruição e recriação custosa da instância Chart.js.
+        watch(
+            () => props.data,
+            (newData) => {
+                if (chartInstance) {
+                    chartInstance.data = newData
+                    chartInstance.update()
+                }
+            },
+            { deep: true }
+        )
+
+        // Garante que a instância Chart.js seja destruída ao desmontar o componente,
+        // liberando os event listeners internos e evitando memory leaks.
+        onUnmounted(() => {
+            if (chartInstance) {
+                chartInstance.destroy()
+                chartInstance = null
+            }
+        })
+
+        return { canvas }
+    },
+}
+
+// ============================================================
+// VIEWS PLACEHOLDER (serão substituídas nas próximas tarefas)
+// ============================================================
+
+/**
+ * WelcomeView — tela de boas-vindas exibida antes de abrir um arquivo.
+ * Req 1.1: exibir opções de criar novo arquivo ou abrir existente.
+ */
+const WelcomeView = {
+    template: `
+        <div class="container py-5 text-center">
+            <div class="row justify-content-center">
+                <div class="col-12 col-md-8 col-lg-6">
+                    <i class="bi bi-cash-stack display-1 text-primary mb-4"></i>
+                    <h1 class="display-5 fw-bold mb-3">CashBuilder</h1>
+                    <p class="lead text-muted mb-5">
+                        Gerencie suas finanças pessoais de forma simples e offline.
+                        Selecione ou crie um arquivo de dados para começar.
+                    </p>
+                    <div class="d-flex flex-column flex-sm-row gap-3 justify-content-center">
+                        <button class="btn btn-primary btn-lg px-4 d-flex align-items-center gap-2 justify-content-center" disabled>
+                            <i class="bi bi-plus-circle"></i>
+                            Novo arquivo
+                        </button>
+                        <button class="btn btn-outline-primary btn-lg px-4 d-flex align-items-center gap-2 justify-content-center" disabled>
+                            <i class="bi bi-folder2-open"></i>
+                            Abrir arquivo
+                        </button>
+                    </div>
+                    <p class="text-muted small mt-4">
+                        <i class="bi bi-shield-check me-1"></i>
+                        Seus dados ficam somente no seu dispositivo.
+                    </p>
+                </div>
+            </div>
+        </div>
+    `,
+}
+
+/** Placeholders para as views protegidas — implementadas nas próximas tarefas */
+const DashboardView = {
+    template: `
+        <div class="container py-4">
+            <div class="row">
+                <div class="col-12">
+                    <h2 class="mb-3">Dashboard</h2>
+                    <p class="text-muted">Em construção…</p>
+                </div>
+            </div>
+        </div>
+    `,
+}
+const AccountsView = {
+    template: `
+        <div class="container py-4">
+            <div class="row">
+                <div class="col-12">
+                    <h2 class="mb-3">Contas Bancárias</h2>
+                    <p class="text-muted">Em construção…</p>
+                </div>
+            </div>
+        </div>
+    `,
+}
+const CardsView = {
+    template: `
+        <div class="container py-4">
+            <div class="row">
+                <div class="col-12">
+                    <h2 class="mb-3">Cartões de Crédito</h2>
+                    <p class="text-muted">Em construção…</p>
+                </div>
+            </div>
+        </div>
+    `,
+}
+const TransactionsView = {
+    template: `
+        <div class="container py-4">
+            <div class="row">
+                <div class="col-12">
+                    <h2 class="mb-3">Transações</h2>
+                    <p class="text-muted">Em construção…</p>
+                </div>
+            </div>
+        </div>
+    `,
+}
+const BudgetView = {
+    template: `
+        <div class="container py-4">
+            <div class="row">
+                <div class="col-12">
+                    <h2 class="mb-3">Orçamento</h2>
+                    <p class="text-muted">Em construção…</p>
+                </div>
+            </div>
+        </div>
+    `,
+}
+const ReportsView = {
+    template: `
+        <div class="container py-4">
+            <div class="row">
+                <div class="col-12">
+                    <h2 class="mb-3">Relatórios</h2>
+                    <p class="text-muted">Em construção…</p>
+                </div>
+            </div>
+        </div>
+    `,
+}
+const SettingsView = {
+    template: `
+        <div class="container py-4">
+            <div class="row">
+                <div class="col-12">
+                    <h2 class="mb-3">Configurações</h2>
+                    <p class="text-muted">Em construção…</p>
+                </div>
+            </div>
+        </div>
+    `,
+}
+
+// ============================================================
+// COMPONENTE RAIZ App
+// ============================================================
+
+/**
+ * App — componente raiz da aplicação.
+ *
+ * Compõe NavBar, RouterView, ToastContainer e ConfirmDialog.
+ * NavBar é renderizada condicionalmente apenas quando store.isFileOpen === true.
+ *
+ * Req 8.1: composição da estrutura de navegação e roteamento.
+ * Req 8.5: ToastContainer e ConfirmDialog disponíveis globalmente.
+ */
+const App = {
+    components: {
+        NavBar,
+        RouterView,
+        ToastContainer,
+        ConfirmDialog,
+    },
+
+    setup() {
+        const isFileOpen = computed(() => store.isFileOpen)
+
+        onMounted(() => {
+            Router.init()
+        })
+
+        return { isFileOpen }
+    },
+
+    template: `
+        <div class="app-wrapper d-flex flex-column min-vh-100">
+            <NavBar v-if="isFileOpen" />
+            <main class="flex-grow-1">
+                <RouterView />
+            </main>
+            <ToastContainer />
+            <ConfirmDialog />
+        </div>
+    `,
+}
+
+// ============================================================
+// INICIALIZAÇÃO DA APLICAÇÃO
+// ============================================================
+
+const app = createApp(App)
+
+// Registra componentes reutilizáveis de formulário globalmente
+// Uso: <currency-input v-model="valor" label="Valor" /> e <date-input v-model="data" label="Data" />
+app.component('CurrencyInput', CurrencyInput)
+app.component('DateInput', DateInput)
+// Uso: <chart-wrapper type="bar" :data="chartData" :options="chartOptions" />
+app.component('ChartWrapper', ChartWrapper)
+
+// Registra as views globalmente para que RouterView possa resolvê-las por nome
+app.component('WelcomeView', WelcomeView)
+app.component('DashboardView', DashboardView)
+app.component('AccountsView', AccountsView)
+app.component('CardsView', CardsView)
+app.component('TransactionsView', TransactionsView)
+app.component('BudgetView', BudgetView)
+app.component('ReportsView', ReportsView)
+app.component('SettingsView', SettingsView)
 
 app.mount('#app')
