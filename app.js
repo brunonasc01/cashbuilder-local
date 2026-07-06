@@ -2455,16 +2455,146 @@ const WelcomeView = {
     `,
 }
 
-/** Placeholders para as views protegidas — implementadas nas próximas tarefas */
+/**
+ * DashboardView — Tela principal com resumo financeiro ou onboarding.
+ *
+ * Comportamento:
+ *  - Quando o usuário possui contas ou transações: exibe resumo financeiro
+ *    (saldo total, receitas/despesas/saldo líquido do mês corrente).
+ *  - Quando não há contas nem transações: exibe conteúdo de onboarding
+ *    com links para as seções Contas e Transações.
+ *
+ * Req 8.2: resumo financeiro com saldo total, receitas, despesas e saldo líquido do mês.
+ * Req 8.3: onboarding com navegação para Contas e Transações.
+ */
 const DashboardView = {
+    setup() {
+        const accounts = computed(() => store.data.accounts)
+        const transactions = computed(() => store.data.transactions)
+
+        const hasData = computed(() => accounts.value.length > 0 || transactions.value.length > 0)
+
+        const totalBalance = computed(() => {
+            return accounts.value.reduce((sum, account) => {
+                return sum + CalculationService.getAccountBalance(account.id, transactions.value)
+            }, 0)
+        })
+
+        const currentMonthTotals = computed(() => {
+            const now = new Date()
+            const month = now.getMonth() + 1
+            const year = now.getFullYear()
+            return CalculationService.getPeriodTotals(transactions.value, month, year)
+        })
+
+        function navigateTo(route) {
+            Router.navigate(route)
+        }
+
+        return {
+            hasData,
+            totalBalance,
+            currentMonthTotals,
+            navigateTo,
+            formatCurrency,
+        }
+    },
+
     template: `
         <div class="container py-4">
-            <div class="row">
-                <div class="col-12">
-                    <h2 class="mb-3">Dashboard</h2>
-                    <p class="text-muted">Em construção…</p>
+            <!-- Resumo financeiro (quando há dados) -->
+            <template v-if="hasData">
+                <div class="row mb-4">
+                    <div class="col-12">
+                        <h2 class="mb-1"><i class="bi bi-speedometer2 me-2"></i>Dashboard</h2>
+                        <p class="text-muted mb-0">Resumo financeiro do mês corrente</p>
+                    </div>
                 </div>
-            </div>
+
+                <div class="row g-3">
+                    <!-- Saldo total -->
+                    <div class="col-12 col-md-6 col-lg-3">
+                        <div class="card h-100 border-0 shadow-sm">
+                            <div class="card-body">
+                                <div class="d-flex align-items-center mb-2">
+                                    <i class="bi bi-wallet2 fs-4 text-primary me-2"></i>
+                                    <span class="text-muted small">Saldo Total</span>
+                                </div>
+                                <h4 class="mb-0" :class="totalBalance >= 0 ? 'text-success' : 'text-danger'">
+                                    {{ formatCurrency(totalBalance) }}
+                                </h4>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Receitas do mês -->
+                    <div class="col-12 col-md-6 col-lg-3">
+                        <div class="card h-100 border-0 shadow-sm">
+                            <div class="card-body">
+                                <div class="d-flex align-items-center mb-2">
+                                    <i class="bi bi-arrow-up-circle fs-4 text-success me-2"></i>
+                                    <span class="text-muted small">Receitas do Mês</span>
+                                </div>
+                                <h4 class="mb-0 text-success">
+                                    {{ formatCurrency(currentMonthTotals.income) }}
+                                </h4>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Despesas do mês -->
+                    <div class="col-12 col-md-6 col-lg-3">
+                        <div class="card h-100 border-0 shadow-sm">
+                            <div class="card-body">
+                                <div class="d-flex align-items-center mb-2">
+                                    <i class="bi bi-arrow-down-circle fs-4 text-danger me-2"></i>
+                                    <span class="text-muted small">Despesas do Mês</span>
+                                </div>
+                                <h4 class="mb-0 text-danger">
+                                    {{ formatCurrency(currentMonthTotals.expense) }}
+                                </h4>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Saldo líquido do mês -->
+                    <div class="col-12 col-md-6 col-lg-3">
+                        <div class="card h-100 border-0 shadow-sm">
+                            <div class="card-body">
+                                <div class="d-flex align-items-center mb-2">
+                                    <i class="bi bi-cash-stack fs-4 text-info me-2"></i>
+                                    <span class="text-muted small">Saldo Líquido do Mês</span>
+                                </div>
+                                <h4 class="mb-0" :class="currentMonthTotals.net >= 0 ? 'text-success' : 'text-danger'">
+                                    {{ formatCurrency(currentMonthTotals.net) }}
+                                </h4>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </template>
+
+            <!-- Onboarding (quando não há dados) -->
+            <template v-else>
+                <div class="row justify-content-center">
+                    <div class="col-12 col-md-8 col-lg-6 text-center py-5">
+                        <i class="bi bi-piggy-bank display-1 text-primary mb-3"></i>
+                        <h2 class="mb-3">Bem-vindo ao CashBuilder!</h2>
+                        <p class="text-muted mb-4">
+                            Gerencie suas finanças pessoais de forma simples e eficiente.
+                            Comece cadastrando suas contas bancárias e registrando suas transações.
+                        </p>
+                        <div class="d-flex flex-column flex-sm-row gap-3 justify-content-center">
+                            <button class="btn btn-primary btn-lg" @click="navigateTo('accounts')">
+                                <i class="bi bi-bank me-2"></i>Cadastrar Contas
+                            </button>
+                            <button class="btn btn-outline-primary btn-lg" @click="navigateTo('transactions')">
+                                <i class="bi bi-receipt me-2"></i>Registrar Transações
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </template>
         </div>
     `,
 }
@@ -5363,6 +5493,49 @@ const TransactionForm = {
                         t => t.id === props.editingTransaction.id
                     )
                     if (index !== -1) {
+                        /**
+                         * Recálculo em cascata ao editar transação (Req 9.3)
+                         *
+                         * A substituição do objeto no array reativo `store.data.transactions[index]`
+                         * dispara automaticamente o recálculo de todos os valores derivados via
+                         * computed properties do Vue 3. Não são necessárias chamadas explícitas a
+                         * funções de recálculo porque:
+                         *
+                         * 1. Saldo da Conta Bancária de origem ANTERIOR (se aplicável):
+                         *    - `getAccountBalance` filtra por `origemId` — ao remover a transação
+                         *      da conta anterior, o saldo é recalculado automaticamente.
+                         *
+                         * 2. Saldo da Conta Bancária de origem NOVA (se aplicável):
+                         *    - A nova transação com `origemId` atualizado entra no filtro da nova
+                         *      conta, recalculando seu saldo.
+                         *
+                         * 3. Total da Fatura do Cartão de Crédito de origem ANTERIOR (se aplicável):
+                         *    - `getCardInvoiceTotal` filtra por `origemId` e `origemTipo === 'cartao'`
+                         *      — a fatura anterior perde a transação e seu total diminui.
+                         *
+                         * 4. Total da Fatura do Cartão de Crédito de origem NOVA (se aplicável):
+                         *    - A transação com novo `origemId` de cartão entra no cálculo da fatura
+                         *      correspondente, aumentando seu total.
+                         *
+                         * 5. Valores realizados de Orçamento da Categoria ANTERIOR:
+                         *    - `getBudgetRealized` filtra por `categoriaId` — ao mudar a categoria,
+                         *      o valor realizado da categoria anterior é decrementado.
+                         *
+                         * 6. Valores realizados de Orçamento da Categoria NOVA:
+                         *    - A nova `categoriaId` faz a transação entrar no cálculo realizado
+                         *      da nova categoria, incrementando seu valor.
+                         *
+                         * 7. Mudança de tipo (receita ↔ despesa):
+                         *    - Afeta tanto o saldo da conta (soma vs. subtração) quanto o realizado
+                         *      do orçamento, ambos recalculados reativamente.
+                         *
+                         * NOTA TÉCNICA: Vue 3 `reactive()` rastreia atribuições por índice em arrays
+                         * (`arr[i] = ...`), garantindo que a mutação abaixo dispare os watchers e
+                         * computed properties em AccountsView, CardsView, BudgetView e ReportsView.
+                         *
+                         * Obs.: Quando `origemTipo` muda para 'cartao', `payload.status` já é forçado
+                         * para 'pendente' (Req 10.2), garantindo consistência de status.
+                         */
                         store.data.transactions[index] = {
                             id: props.editingTransaction.id,
                             criadoEm: props.editingTransaction.criadoEm,
@@ -6398,13 +6571,16 @@ const BudgetForm = {
                 const now = new Date().toISOString()
 
                 if (isEditing.value) {
-                    // Modo edição: preserva id e criadoEm (Req 6.4)
+                    // Modo edição: preserva id, criadoEm, mes e ano originais (Req 6.4, 9.4)
                     const index = store.data.budgets.findIndex(
                         b => b.id === props.editingBudget.id
                     )
                     if (index !== -1) {
                         store.data.budgets[index] = {
-                            ...store.data.budgets[index],
+                            id: props.editingBudget.id,
+                            criadoEm: props.editingBudget.criadoEm,
+                            mes: props.editingBudget.mes,
+                            ano: props.editingBudget.ano,
                             categoriaId: payload.categoriaId,
                             tipo: payload.tipo,
                             valorPlanejado: payload.valorPlanejado,
@@ -6671,12 +6847,578 @@ const BudgetForm = {
 }
 
 const ReportsView = {
+    setup() {
+        const now = new Date()
+
+        // -------------------------------------------------------
+        // Estado dos filtros de período
+        // -------------------------------------------------------
+
+        /** Mês selecionado (1–12); padrão: mês corrente */
+        const filterMonth = ref(now.getMonth() + 1)
+
+        /** Ano selecionado; padrão: ano corrente */
+        const filterYear = ref(now.getFullYear())
+
+        /** Array de anos disponíveis (5 anos atrás até 2 anos à frente) */
+        const anosDisponiveis = computed(() => {
+            const anos = []
+            for (let y = now.getFullYear() - 5; y <= now.getFullYear() + 2; y++) {
+                anos.push(y)
+            }
+            return anos
+        })
+
+        /** Nomes completos dos meses para o seletor */
+        const NOMES_MESES = [
+            'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+            'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
+        ]
+
+        // -------------------------------------------------------
+        // Dados computados
+        // -------------------------------------------------------
+
+        /** Todas as categorias: padrão + personalizadas */
+        const todasCategorias = computed(() =>
+            [...CATEGORIAS_PADRAO, ...store.data.categories]
+        )
+
+        /** Transações do período selecionado */
+        const transacoesPeriodo = computed(() =>
+            CalculationService.getTransactionsByPeriod(
+                store.data.transactions,
+                filterMonth.value,
+                filterYear.value
+            )
+        )
+
+        /** Indica se há transações no período selecionado */
+        const temTransacoesPeriodo = computed(() => transacoesPeriodo.value.length > 0)
+
+        // -------------------------------------------------------
+        // Relatório 1: Fluxo de Caixa (Req 7.1)
+        // -------------------------------------------------------
+
+        /**
+         * Receitas e despesas agrupadas por categoria no período selecionado.
+         * Exibe categoria, total, e totais gerais (receitas, despesas, saldo líquido).
+         */
+        const fluxoDeCaixa = computed(() => {
+            const txs = transacoesPeriodo.value
+            if (txs.length === 0) return null
+
+            // Agrupar receitas por categoria
+            const receitasMap = {}
+            const despesasMap = {}
+
+            txs.forEach(t => {
+                const cat = todasCategorias.value.find(c => c.id === t.categoriaId)
+                const catNome = cat ? cat.nome : 'Sem categoria'
+                if (t.tipo === 'receita') {
+                    receitasMap[t.categoriaId] = receitasMap[t.categoriaId] || { nome: catNome, total: 0 }
+                    receitasMap[t.categoriaId].total += t.valor
+                } else {
+                    despesasMap[t.categoriaId] = despesasMap[t.categoriaId] || { nome: catNome, total: 0 }
+                    despesasMap[t.categoriaId].total += t.valor
+                }
+            })
+
+            const receitas = Object.values(receitasMap).sort((a, b) => b.total - a.total)
+            const despesas = Object.values(despesasMap).sort((a, b) => b.total - a.total)
+
+            const totalReceitas = receitas.reduce((sum, r) => sum + r.total, 0)
+            const totalDespesas = despesas.reduce((sum, d) => sum + d.total, 0)
+            const saldoLiquido = totalReceitas - totalDespesas
+
+            return { receitas, despesas, totalReceitas, totalDespesas, saldoLiquido }
+        })
+
+        // -------------------------------------------------------
+        // Relatório 2: Orçado vs Realizado (Req 7.3)
+        // -------------------------------------------------------
+
+        /**
+         * Comparativo de valores planejados vs realizados por categoria.
+         * Destaque vermelho: despesa com realizado > planejado.
+         * Destaque verde: despesa com realizado < planejado.
+         */
+        const orcadoVsRealizado = computed(() => {
+            const budgets = store.data.budgets.filter(
+                b => b.mes === filterMonth.value && b.ano === filterYear.value
+            )
+            if (budgets.length === 0 && !temTransacoesPeriodo.value) return null
+
+            return budgets.map(budget => {
+                const cat = todasCategorias.value.find(c => c.id === budget.categoriaId)
+                const nomeCategoria = cat ? cat.nome : '—'
+                const realizado = CalculationService.getBudgetRealized(
+                    budget.categoriaId,
+                    filterMonth.value,
+                    filterYear.value,
+                    store.data.transactions
+                )
+                const diferenca = budget.valorPlanejado - realizado
+
+                // Classe de destaque: apenas para despesas
+                let classeDestaque = ''
+                if (budget.tipo === 'despesa') {
+                    if (realizado > budget.valorPlanejado) {
+                        classeDestaque = 'text-danger'
+                    } else if (realizado < budget.valorPlanejado) {
+                        classeDestaque = 'text-success'
+                    }
+                }
+
+                return {
+                    ...budget,
+                    nomeCategoria,
+                    realizado,
+                    diferenca,
+                    classeDestaque,
+                }
+            })
+        })
+
+        // -------------------------------------------------------
+        // Relatório 3: Despesas por Cartão de Crédito (Req 7.4)
+        // -------------------------------------------------------
+
+        /**
+         * Total de despesas agrupado por cartão de crédito no período selecionado.
+         */
+        const despesasPorCartao = computed(() => {
+            const txs = transacoesPeriodo.value
+            if (txs.length === 0) return null
+
+            const despesasCartao = txs.filter(t => t.tipo === 'despesa' && t.origemTipo === 'cartao')
+            if (despesasCartao.length === 0) return null
+
+            const cartaoMap = {}
+            despesasCartao.forEach(t => {
+                cartaoMap[t.origemId] = (cartaoMap[t.origemId] || 0) + t.valor
+            })
+
+            const resultado = Object.entries(cartaoMap).map(([cardId, total]) => {
+                const card = store.data.cards.find(c => c.id === cardId)
+                return {
+                    id: cardId,
+                    nome: card ? card.nome : 'Cartão removido',
+                    total,
+                }
+            })
+
+            resultado.sort((a, b) => b.total - a.total)
+            return resultado
+        })
+
+        // -------------------------------------------------------
+        // Relatório 4: Evolução Patrimonial (Req 7.2)
+        // -------------------------------------------------------
+
+        /**
+         * Saldo total de todas as contas ao final de cada um dos últimos 12 meses.
+         * Janela fixa: independe do período selecionado (Req 7.8).
+         */
+        const evolucaoPatrimonial = computed(() =>
+            CalculationService.getLast12MonthsData(store.data.transactions, store.data.accounts)
+        )
+
+        // -------------------------------------------------------
+        // Gráfico de Pizza: Despesas por Categoria (Req 7.5)
+        // -------------------------------------------------------
+
+        const CHART_COLORS = [
+            '#FF6384', '#36A2EB', '#FFCE56', '#4BC0C0', '#9966FF',
+            '#FF9F40', '#C9CBCF', '#7BC8A4', '#E7E9ED', '#76D7C4',
+            '#F7DC6F', '#BB8FCE', '#85C1E9', '#F1948A', '#82E0AA',
+        ]
+
+        const despesasPorCategoriaChart = computed(() => {
+            const expenses = CalculationService.getExpensesByCategory(
+                store.data.transactions,
+                filterMonth.value,
+                filterYear.value
+            )
+            if (expenses.length === 0) return null
+
+            return {
+                labels: expenses.map(e => e.categoryName),
+                datasets: [{
+                    data: expenses.map(e => e.total),
+                    backgroundColor: expenses.map((_, i) => CHART_COLORS[i % CHART_COLORS.length]),
+                    borderWidth: 1,
+                }],
+            }
+        })
+
+        /** Opções customizadas para o gráfico de pizza (tooltip com percentual) */
+        const despesasPorCategoriaOptions = {
+            plugins: {
+                legend: {
+                    position: 'bottom',
+                },
+                tooltip: {
+                    callbacks: {
+                        label: (ctx) => {
+                            const value = formatCurrency(ctx.parsed)
+                            const total = ctx.dataset.data.reduce((sum, v) => sum + v, 0)
+                            const pct = total > 0 ? ((ctx.parsed / total) * 100).toFixed(1) : '0.0'
+                            return `${ctx.label}: ${value} (${pct}%)`
+                        },
+                    },
+                },
+            },
+        }
+
+        // -------------------------------------------------------
+        // Gráfico de Barras: Receitas vs Despesas - 12 meses (Req 7.6)
+        // -------------------------------------------------------
+
+        /**
+         * Dados formatados para o Chart.js bar chart comparando receitas e despesas
+         * dos últimos 12 meses. Janela fixa, independente do período selecionado.
+         */
+        const monthlyBarChartData = computed(() => {
+            const data = evolucaoPatrimonial.value
+            if (!data || data.length === 0) return null
+
+            return {
+                labels: data.map(d => d.label),
+                datasets: [
+                    {
+                        label: 'Receitas',
+                        data: data.map(d => d.income),
+                        backgroundColor: '#4BC0C0',
+                    },
+                    {
+                        label: 'Despesas',
+                        data: data.map(d => d.expense),
+                        backgroundColor: '#FF6384',
+                    },
+                ],
+            }
+        })
+
+        /** Opções customizadas para o gráfico de barras mensal */
+        const monthlyBarChartOptions = {
+            plugins: {
+                legend: {
+                    position: 'bottom',
+                },
+                tooltip: {
+                    callbacks: {
+                        label: (ctx) => `${ctx.dataset.label}: ${formatCurrency(ctx.parsed.y)}`,
+                    },
+                },
+            },
+            scales: {
+                y: {
+                    beginAtZero: true,
+                    ticks: {
+                        callback: (value) => formatCurrency(value),
+                    },
+                },
+            },
+        }
+
+        // -------------------------------------------------------
+        // Gráfico de Linha: Saldo Líquido Mensal - 12 meses (Req 7.7)
+        // -------------------------------------------------------
+
+        /**
+         * Dados formatados para o Chart.js line chart exibindo o saldo líquido
+         * (receitas - despesas) dos últimos 12 meses. Janela fixa, independente do período selecionado.
+         */
+        const netBalanceLineChartData = computed(() => {
+            const data = evolucaoPatrimonial.value
+            if (!data || data.length === 0) return null
+
+            return {
+                labels: data.map(d => d.label),
+                datasets: [
+                    {
+                        label: 'Saldo Líquido',
+                        data: data.map(d => d.net),
+                        borderColor: '#36A2EB',
+                        backgroundColor: 'rgba(54, 162, 235, 0.1)',
+                        fill: true,
+                        tension: 0.3,
+                        pointBackgroundColor: '#36A2EB',
+                        pointBorderColor: '#36A2EB',
+                        pointRadius: 4,
+                        pointHoverRadius: 6,
+                    },
+                ],
+            }
+        })
+
+        /** Opções customizadas para o gráfico de linha de saldo líquido */
+        const netBalanceLineChartOptions = {
+            plugins: {
+                legend: {
+                    position: 'bottom',
+                },
+                tooltip: {
+                    callbacks: {
+                        label: (ctx) => `${ctx.dataset.label}: ${formatCurrency(ctx.parsed.y)}`,
+                    },
+                },
+            },
+            scales: {
+                y: {
+                    ticks: {
+                        callback: (value) => formatCurrency(value),
+                    },
+                },
+            },
+        }
+
+        return {
+            filterMonth,
+            filterYear,
+            anosDisponiveis,
+            NOMES_MESES,
+            temTransacoesPeriodo,
+            fluxoDeCaixa,
+            orcadoVsRealizado,
+            despesasPorCartao,
+            despesasPorCategoriaChart,
+            despesasPorCategoriaOptions,
+            monthlyBarChartData,
+            monthlyBarChartOptions,
+            netBalanceLineChartData,
+            netBalanceLineChartOptions,
+            evolucaoPatrimonial,
+            formatCurrency,
+        }
+    },
+
     template: `
         <div class="container py-4">
-            <div class="row">
-                <div class="col-12">
-                    <h2 class="mb-3">Relatórios</h2>
-                    <p class="text-muted">Em construção…</p>
+            <!-- Título e Seletor de Período -->
+            <div class="row mb-4">
+                <div class="col-12 d-flex flex-wrap align-items-center justify-content-between gap-3">
+                    <h2 class="mb-0"><i class="bi bi-bar-chart-line me-2"></i>Relatórios</h2>
+                    <div class="d-flex align-items-center gap-2">
+                        <select class="form-select form-select-sm" style="width: auto;" v-model.number="filterMonth" aria-label="Mês">
+                            <option v-for="(nome, idx) in NOMES_MESES" :key="idx" :value="idx + 1">{{ nome }}</option>
+                        </select>
+                        <select class="form-select form-select-sm" style="width: auto;" v-model.number="filterYear" aria-label="Ano">
+                            <option v-for="ano in anosDisponiveis" :key="ano" :value="ano">{{ ano }}</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Relatório 1: Fluxo de Caixa -->
+            <div class="card mb-4">
+                <div class="card-header bg-primary bg-opacity-10">
+                    <h5 class="card-title mb-0"><i class="bi bi-cash-stack me-2"></i>Fluxo de Caixa</h5>
+                </div>
+                <div class="card-body">
+                    <template v-if="fluxoDeCaixa">
+                        <!-- Receitas -->
+                        <h6 class="text-success mb-2">Receitas</h6>
+                        <div class="table-responsive mb-3">
+                            <table class="table table-sm table-striped">
+                                <thead>
+                                    <tr>
+                                        <th>Categoria</th>
+                                        <th class="text-end">Valor</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr v-for="item in fluxoDeCaixa.receitas" :key="item.nome">
+                                        <td>{{ item.nome }}</td>
+                                        <td class="text-end">{{ formatCurrency(item.total) }}</td>
+                                    </tr>
+                                </tbody>
+                                <tfoot>
+                                    <tr class="fw-bold">
+                                        <td>Total Receitas</td>
+                                        <td class="text-end text-success">{{ formatCurrency(fluxoDeCaixa.totalReceitas) }}</td>
+                                    </tr>
+                                </tfoot>
+                            </table>
+                        </div>
+
+                        <!-- Despesas -->
+                        <h6 class="text-danger mb-2">Despesas</h6>
+                        <div class="table-responsive mb-3">
+                            <table class="table table-sm table-striped">
+                                <thead>
+                                    <tr>
+                                        <th>Categoria</th>
+                                        <th class="text-end">Valor</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr v-for="item in fluxoDeCaixa.despesas" :key="item.nome">
+                                        <td>{{ item.nome }}</td>
+                                        <td class="text-end">{{ formatCurrency(item.total) }}</td>
+                                    </tr>
+                                </tbody>
+                                <tfoot>
+                                    <tr class="fw-bold">
+                                        <td>Total Despesas</td>
+                                        <td class="text-end text-danger">{{ formatCurrency(fluxoDeCaixa.totalDespesas) }}</td>
+                                    </tr>
+                                </tfoot>
+                            </table>
+                        </div>
+
+                        <!-- Saldo Líquido -->
+                        <div class="d-flex justify-content-between align-items-center p-2 rounded" :class="fluxoDeCaixa.saldoLiquido >= 0 ? 'bg-success bg-opacity-10' : 'bg-danger bg-opacity-10'">
+                            <strong>Saldo Líquido</strong>
+                            <strong :class="fluxoDeCaixa.saldoLiquido >= 0 ? 'text-success' : 'text-danger'">{{ formatCurrency(fluxoDeCaixa.saldoLiquido) }}</strong>
+                        </div>
+                    </template>
+                    <div v-else class="text-muted text-center py-3">
+                        <i class="bi bi-info-circle me-1"></i>Não há transações para o período selecionado.
+                    </div>
+                </div>
+            </div>
+
+            <!-- Gráfico de Pizza: Despesas por Categoria (Req 7.5) -->
+            <div class="card mb-4">
+                <div class="card-header bg-danger bg-opacity-10">
+                    <h5 class="card-title mb-0"><i class="bi bi-pie-chart me-2"></i>Despesas por Categoria</h5>
+                </div>
+                <div class="card-body">
+                    <template v-if="despesasPorCategoriaChart">
+                        <div style="position: relative; height: 350px;">
+                            <chart-wrapper type="pie" :data="despesasPorCategoriaChart" :options="despesasPorCategoriaOptions"></chart-wrapper>
+                        </div>
+                    </template>
+                    <div v-else class="text-muted text-center py-3">
+                        <i class="bi bi-info-circle me-1"></i>Não há despesas para o período selecionado.
+                    </div>
+                </div>
+            </div>
+
+            <!-- Gráfico de Barras: Receitas vs Despesas - últimos 12 meses (Req 7.6) -->
+            <div class="card mb-4">
+                <div class="card-header bg-primary bg-opacity-10">
+                    <h5 class="card-title mb-0"><i class="bi bi-bar-chart me-2"></i>Receitas vs Despesas (últimos 12 meses)</h5>
+                </div>
+                <div class="card-body">
+                    <template v-if="monthlyBarChartData">
+                        <div style="position: relative; height: 350px;">
+                            <chart-wrapper type="bar" :data="monthlyBarChartData" :options="monthlyBarChartOptions"></chart-wrapper>
+                        </div>
+                    </template>
+                    <div v-else class="text-muted text-center py-3">
+                        <i class="bi bi-info-circle me-1"></i>Não há dados disponíveis para exibir o gráfico.
+                    </div>
+                </div>
+            </div>
+
+            <!-- Gráfico de Linha: Saldo Líquido Mensal - últimos 12 meses (Req 7.7) -->
+            <div class="card mb-4">
+                <div class="card-header bg-primary bg-opacity-10">
+                    <h5 class="card-title mb-0"><i class="bi bi-graph-up me-2"></i>Saldo Líquido Mensal (últimos 12 meses)</h5>
+                </div>
+                <div class="card-body">
+                    <template v-if="netBalanceLineChartData">
+                        <div style="position: relative; height: 350px;">
+                            <chart-wrapper type="line" :data="netBalanceLineChartData" :options="netBalanceLineChartOptions"></chart-wrapper>
+                        </div>
+                    </template>
+                    <div v-else class="text-muted text-center py-3">
+                        <i class="bi bi-info-circle me-1"></i>Não há dados disponíveis para exibir o gráfico.
+                    </div>
+                </div>
+            </div>
+
+            <!-- Relatório 2: Orçado vs Realizado -->
+            <div class="card mb-4">
+                <div class="card-header bg-warning bg-opacity-10">
+                    <h5 class="card-title mb-0"><i class="bi bi-clipboard-data me-2"></i>Orçado vs Realizado</h5>
+                </div>
+                <div class="card-body">
+                    <template v-if="orcadoVsRealizado && orcadoVsRealizado.length > 0">
+                        <div class="table-responsive">
+                            <table class="table table-sm table-striped">
+                                <thead>
+                                    <tr>
+                                        <th>Categoria</th>
+                                        <th>Tipo</th>
+                                        <th class="text-end">Planejado</th>
+                                        <th class="text-end">Realizado</th>
+                                        <th class="text-end">Diferença</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr v-for="item in orcadoVsRealizado" :key="item.id" :class="item.classeDestaque">
+                                        <td>{{ item.nomeCategoria }}</td>
+                                        <td><span class="badge" :class="item.tipo === 'receita' ? 'bg-success' : 'bg-danger'">{{ item.tipo === 'receita' ? 'Receita' : 'Despesa' }}</span></td>
+                                        <td class="text-end">{{ formatCurrency(item.valorPlanejado) }}</td>
+                                        <td class="text-end">{{ formatCurrency(item.realizado) }}</td>
+                                        <td class="text-end fw-bold">{{ formatCurrency(item.diferenca) }}</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </template>
+                    <div v-else class="text-muted text-center py-3">
+                        <i class="bi bi-info-circle me-1"></i>Não há transações para o período selecionado.
+                    </div>
+                </div>
+            </div>
+
+            <!-- Relatório 3: Despesas por Cartão de Crédito -->
+            <div class="card mb-4">
+                <div class="card-header bg-info bg-opacity-10">
+                    <h5 class="card-title mb-0"><i class="bi bi-credit-card me-2"></i>Despesas por Cartão de Crédito</h5>
+                </div>
+                <div class="card-body">
+                    <template v-if="despesasPorCartao">
+                        <div class="table-responsive">
+                            <table class="table table-sm table-striped">
+                                <thead>
+                                    <tr>
+                                        <th>Cartão</th>
+                                        <th class="text-end">Total de Despesas</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr v-for="item in despesasPorCartao" :key="item.id">
+                                        <td>{{ item.nome }}</td>
+                                        <td class="text-end">{{ formatCurrency(item.total) }}</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </template>
+                    <div v-else class="text-muted text-center py-3">
+                        <i class="bi bi-info-circle me-1"></i>Não há transações para o período selecionado.
+                    </div>
+                </div>
+            </div>
+
+            <!-- Relatório 4: Evolução Patrimonial (janela fixa - 12 meses) -->
+            <div class="card mb-4">
+                <div class="card-header bg-success bg-opacity-10">
+                    <h5 class="card-title mb-0"><i class="bi bi-graph-up me-2"></i>Evolução Patrimonial (últimos 12 meses)</h5>
+                </div>
+                <div class="card-body">
+                    <div class="table-responsive">
+                        <table class="table table-sm table-striped">
+                            <thead>
+                                <tr>
+                                    <th>Mês/Ano</th>
+                                    <th class="text-end">Saldo Total</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr v-for="item in evolucaoPatrimonial" :key="item.label">
+                                    <td>{{ item.label }}</td>
+                                    <td class="text-end" :class="item.totalBalance >= 0 ? 'text-success' : 'text-danger'">{{ formatCurrency(item.totalBalance) }}</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
                 </div>
             </div>
         </div>

@@ -241,8 +241,8 @@ Implementação de uma SPA de gestão financeira pessoal em Vue 3 via ES Modules
     - Remover apenas o registro de planejamento sem afetar transações
     - _Requisitos: 6.5_
 
-- [ ] 13. Relatórios e Gráficos
-  - [ ] 13.1 Implementar `ReportsView` com seletor de período e relatórios tabulares
+- [x] 13. Relatórios e Gráficos
+  - [x] 13.1 Implementar `ReportsView` com seletor de período e relatórios tabulares
     - Relatório de fluxo de caixa: receitas e despesas por categoria no período selecionado
     - Relatório de comparativo orçado vs. realizado: planejado e realizado por categoria, com destaque verde/vermelho
     - Relatório de despesas por cartão de crédito no período selecionado
@@ -250,29 +250,29 @@ Implementação de uma SPA de gestão financeira pessoal em Vue 3 via ES Modules
     - Exibir mensagem informativa quando não há transações para o período selecionado
     - _Requisitos: 7.1, 7.2, 7.3, 7.4, 7.8, 7.9_
 
-  - [ ] 13.2 Implementar gráfico de pizza de despesas por categoria (`ExpensesPieChart`)
+  - [x] 13.2 Implementar gráfico de pizza de despesas por categoria (`ExpensesPieChart`)
     - Usar `ChartWrapper` com `type: 'pie'`
     - Dados calculados via `CalculationService.getExpensesByCategory` para o período selecionado
     - _Requisitos: 7.5_
 
-  - [ ] 13.3 Implementar gráfico de barras de receitas vs. despesas dos últimos 12 meses (`MonthlyBarChart`)
+  - [x] 13.3 Implementar gráfico de barras de receitas vs. despesas dos últimos 12 meses (`MonthlyBarChart`)
     - Usar `ChartWrapper` com `type: 'bar'`
     - Dados calculados via `CalculationService.getLast12MonthsData` (janela fixa, independente do filtro de período)
     - _Requisitos: 7.6_
 
-  - [ ] 13.4 Implementar gráfico de linha de saldo líquido mensal dos últimos 12 meses (`NetBalanceLineChart`)
+  - [x] 13.4 Implementar gráfico de linha de saldo líquido mensal dos últimos 12 meses (`NetBalanceLineChart`)
     - Usar `ChartWrapper` com `type: 'line'`
     - Dados calculados via `CalculationService.getPeriodTotals` para cada um dos últimos 12 meses
     - _Requisitos: 7.7_
 
-- [ ] 14. Dashboard
-  - [ ] 14.1 Implementar `DashboardView` com resumo financeiro e onboarding
+- [x] 14. Dashboard
+  - [x] 14.1 Implementar `DashboardView` com resumo financeiro e onboarding
     - Exibir resumo quando há contas ou transações: saldo total de todas as contas, receitas/despesas/saldo líquido do mês corrente
     - Exibir conteúdo de onboarding quando não há contas nem transações, com links para seções Contas e Transações
     - _Requisitos: 8.2, 8.3_
 
-- [ ] 15. Integridade de dados e imutabilidade de UUID
-  - [ ] 15.1 Garantir imutabilidade de UUID em todas as operações de edição do store
+- [x] 15. Integridade de dados e imutabilidade de UUID
+  - [x] 15.1 Garantir imutabilidade de UUID em todas as operações de edição do store
     - Em todas as funções de edição (conta, cartão, transação, categoria, orçamento), ignorar qualquer tentativa de alterar o campo `id`
     - Preservar `criadoEm` original na edição; atualizar apenas `atualizadoEm`
     - _Requisitos: 9.3, 9.4_
@@ -282,7 +282,7 @@ Implementação de uma SPA de gestão financeira pessoal em Vue 3 via ES Modules
     - Gerar dados de conta arbitrários, criar registro, editar com `id` diferente no payload e verificar que `id` original é preservado
     - **Valida: Requisito 9.4**
 
-  - [ ] 15.3 Implementar recálculo em cascata ao editar tipo, categoria ou origem de transação
+  - [x] 15.3 Implementar recálculo em cascata ao editar tipo, categoria ou origem de transação
     - Ao editar transação, recalcular saldo da conta/fatura de origem anterior e nova
     - Recalcular valores realizados das categorias anterior e nova envolvidas
     - _Requisitos: 9.3_
