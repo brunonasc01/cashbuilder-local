@@ -122,8 +122,8 @@ Implementação de uma SPA de gestão financeira pessoal em Vue 3 via ES Modules
     - Verificar ausência de overflow horizontal em viewports estreitas
     - _Requisitos: 8.4_
 
-- [ ] 6. WelcomeView e gerenciamento do arquivo de dados
-  - [ ] 6.1 Implementar `WelcomeView` com opções de criar e abrir arquivo
+- [x] 6. WelcomeView e gerenciamento do arquivo de dados
+  - [x] 6.1 Implementar `WelcomeView` com opções de criar e abrir arquivo
     - Exibir botões "Criar novo arquivo" e "Abrir arquivo existente"
     - Chamar `FileSystemService.createNewFile()` ou `openExistingFile()` conforme ação
     - Após abertura bem-sucedida, carregar dados no store e navegar para `#dashboard`
@@ -131,38 +131,38 @@ Implementação de uma SPA de gestão financeira pessoal em Vue 3 via ES Modules
     - Exibir mensagem de erro descritiva para JSON inválido ou schema incompatível e retornar à tela de boas-vindas
     - _Requisitos: 1.1, 1.2, 1.3, 1.4, 1.8, 1.9_
 
-- [ ] 7. Gerenciamento de Contas Bancárias
-  - [ ] 7.1 Implementar `AccountsView` com listagem de contas
+- [x] 7. Gerenciamento de Contas Bancárias
+  - [x] 7.1 Implementar `AccountsView` com listagem de contas
     - Exibir lista com nome, tipo, instituição (ou "—") e saldo atual calculado via `CalculationService.getAccountBalance`
     - Exibir saldo efetivado e saldo projetado de forma distinguível em cada item
     - _Requisitos: 2.4, 2.7, 10.7_
 
-  - [ ] 7.2 Implementar `AccountForm` (modal) para criação e edição de contas
+  - [x] 7.2 Implementar `AccountForm` (modal) para criação e edição de contas
     - Campos: nome (max 100), tipo (select), instituição (opcional, max 100), saldo inicial
     - Validar via `ValidationService.validateAccount` antes de submeter
     - Gerar UUID via `crypto.randomUUID()` na criação; preservar `id` original na edição
     - Chamar `scheduleAutoSave` após mutação do store
     - _Requisitos: 2.1, 2.2, 2.3, 2.5, 9.4_
 
-  - [ ] 7.3 Implementar exclusão de conta com confirmação e cascata
+  - [x] 7.3 Implementar exclusão de conta com confirmação e cascata
     - Exibir `ConfirmDialog` antes de excluir
     - Remover conta e todas as transações associadas do store
     - Recalcular valores realizados dos orçamentos afetados após remoção em cascata
     - _Requisitos: 2.6, 9.5_
 
-- [ ] 8. Gerenciamento de Cartões de Crédito
-  - [ ] 8.1 Implementar `CardsView` com listagem de cartões
+- [x] 8. Gerenciamento de Cartões de Crédito
+  - [x] 8.1 Implementar `CardsView` com listagem de cartões
     - Exibir nome, bandeira (ou "—"), limite, total da fatura do período corrente e limite disponível
     - Exibir total de despesas pendentes e botão "Pagar Fatura" para cada cartão
     - _Requisitos: 3.9, 10.10_
 
-  - [ ] 8.2 Implementar `CardForm` (modal) para criação e edição de cartões
+  - [x] 8.2 Implementar `CardForm` (modal) para criação e edição de cartões
     - Campos: nome (max 100), bandeira (opcional), limite (0,01–9.999.999,99), dia de fechamento (1–31)
     - Validar via `ValidationService.validateCard` antes de submeter
     - Gerar UUID na criação; preservar `id` na edição
     - _Requisitos: 3.1, 3.2, 3.3, 3.4, 3.7, 9.4_
 
-  - [ ] 8.3 Implementar `InvoicePaymentModal` para pagamento de fatura
+  - [x] 8.3 Implementar `InvoicePaymentModal` para pagamento de fatura
     - Exibir total calculado da fatura do período selecionado
     - Campos: conta bancária de débito (select) e valor pago
     - Exibir aviso quando valor pago difere do total da fatura (com diferença calculada)
@@ -174,35 +174,35 @@ Implementação de uma SPA de gestão financeira pessoal em Vue 3 via ES Modules
     - Gerar arrays de transações pendentes com datas dentro do período e verificar estado final
     - **Valida: Requisito 10.5**
 
-  - [ ] 8.5 Implementar exclusão de cartão com confirmação e cascata
+  - [x] 8.5 Implementar exclusão de cartão com confirmação e cascata
     - Exibir `ConfirmDialog` antes de excluir
     - Remover cartão e todas as transações associadas; recalcular orçamentos afetados
     - _Requisitos: 3.8, 9.5_
 
-- [ ] 9. Gerenciamento de Categorias
-  - [ ] 9.1 Implementar `SettingsView` com `CategoryManager`
+- [x] 9. Gerenciamento de Categorias
+  - [x] 9.1 Implementar `SettingsView` com `CategoryManager`
     - Exibir categorias agrupadas por tipo (receitas / despesas), padrão primeiro, personalizadas em ordem alfabética
     - Impedir edição e exclusão de categorias padrão com mensagem informativa
     - _Requisitos: 4.1, 4.9, 4.10_
 
-  - [ ] 9.2 Implementar `CategoryForm` (modal) para criação e edição de categorias personalizadas
+  - [x] 9.2 Implementar `CategoryForm` (modal) para criação e edição de categorias personalizadas
     - Campos: nome (max 50) e tipo (receita/despesa)
     - Validar unicidade case-insensitive via `ValidationService.validateCategory`
     - _Requisitos: 4.2, 4.3, 4.4_
 
-  - [ ] 9.3 Implementar exclusão de categoria com verificação de vínculos
+  - [x] 9.3 Implementar exclusão de categoria com verificação de vínculos
     - Exibir `ConfirmDialog` antes de excluir
     - Bloquear exclusão se houver transações ou orçamentos vinculados, exibindo contagem de registros
     - _Requisitos: 4.5, 4.6, 4.7, 4.8_
 
-- [ ] 10. Gerenciamento de Transações
-  - [ ] 10.1 Implementar `TransactionsView` com listagem, filtros e resumo
+- [x] 10. Gerenciamento de Transações
+  - [x] 10.1 Implementar `TransactionsView` com listagem, filtros e resumo
     - Filtros: período (padrão: mês/ano correntes), tipo, categoria, origem e status
     - Exibir total de receitas, total de despesas e saldo líquido do conjunto filtrado (pendentes + efetivadas)
     - Distinguir visualmente transações pendentes das efetivadas (ícone ou estilo diferenciado)
     - _Requisitos: 5.8, 5.9, 5.10_
 
-  - [ ] 10.2 Implementar `TransactionForm` (modal) para criação e edição de transações
+  - [x] 10.2 Implementar `TransactionForm` (modal) para criação e edição de transações
     - Campos: descrição (max 200), valor, data (DD/MM/AAAA), tipo, categoria (filtrada por tipo), origem (conta ou cartão) e status
     - Status padrão "pendente" para conta bancária; forçar "pendente" e desabilitar campo para cartão de crédito
     - Validar via `ValidationService.validateTransaction` (incluindo datas semanticamente inválidas)
@@ -210,33 +210,33 @@ Implementação de uma SPA de gestão financeira pessoal em Vue 3 via ES Modules
     - Gerar UUID na criação; preservar `id` na edição
     - _Requisitos: 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 9.4, 10.1, 10.2_
 
-  - [ ] 10.3 Implementar efetivação manual de transação pendente de conta bancária
+  - [x] 10.3 Implementar efetivação manual de transação pendente de conta bancária
     - Botão de ação na lista para alterar status de "pendente" para "efetivada"
     - Atualizar saldo da conta associada e gravar no arquivo
     - Suportar reversão de "efetivada" para "pendente" com recálculo do saldo
     - _Requisitos: 10.4, 10.9_
 
-  - [ ] 10.4 Implementar exclusão de transação com confirmação e recálculo
+  - [x] 10.4 Implementar exclusão de transação com confirmação e recálculo
     - Exibir `ConfirmDialog` antes de excluir
     - Recalcular saldo da conta ou total da fatura afetados após exclusão
     - _Requisitos: 5.7_
 
-- [ ] 11. Checkpoint — CRUD completo implementado
+- [x] 11. Checkpoint — CRUD completo implementado
   - Garantir que criação, edição e exclusão de contas, cartões, categorias e transações funcionam corretamente. Verificar que saldos e totais de fatura são recalculados após cada operação. Perguntar ao usuário se há dúvidas antes de prosseguir.
 
-- [ ] 12. Planejamento de Orçamento
-  - [ ] 12.1 Implementar `BudgetView` com seletor de período e tabela de orçamento
+- [x] 12. Planejamento de Orçamento
+  - [x] 12.1 Implementar `BudgetView` com seletor de período e tabela de orçamento
     - Exibir tabela com valor planejado, valor realizado e diferença por categoria
     - Destacar visualmente em vermelho categorias de despesa onde realizado > planejado
     - Exibir resumo: total planejado/realizado de receitas e despesas, saldo líquido planejado e realizado
     - _Requisitos: 6.3, 6.6, 6.7_
 
-  - [ ] 12.2 Implementar `BudgetForm` (modal) para criação e edição de orçamentos
+  - [x] 12.2 Implementar `BudgetForm` (modal) para criação e edição de orçamentos
     - Campos: categoria (filtrada por tipo), tipo e valor planejado
     - Validar unicidade (categoria + período) via `ValidationService.validateBudget`
     - _Requisitos: 6.1, 6.2, 6.4_
 
-  - [ ] 12.3 Implementar exclusão de orçamento com confirmação
+  - [x] 12.3 Implementar exclusão de orçamento com confirmação
     - Exibir `ConfirmDialog` antes de excluir
     - Remover apenas o registro de planejamento sem afetar transações
     - _Requisitos: 6.5_

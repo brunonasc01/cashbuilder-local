@@ -1354,6 +1354,94 @@ function scheduleAutoSave() {
 }
 
 // ============================================================
+// PAGAMENTO DE FATURA DE CARTÃO DE CRÉDITO
+// ============================================================
+
+/**
+ * Formata o período de faturamento como "MM/AAAA" para uso em descrições de transação.
+ * Usa a data de fechamento (end) do período como referência.
+ *
+ * @param {{ start: Date, end: Date }} period — Período de faturamento.
+ * @returns {string} Ex.: "01/2024"
+ */
+function formatInvoicePeriodLabel(period) {
+    const d = period.end
+    const month = String(d.getMonth() + 1).padStart(2, '0')
+    const year = d.getFullYear()
+    return `${month}/${year}`
+}
+
+/**
+ * Retorna o nome de um cartão pelo seu ID.
+ *
+ * @param {string} cardId — ID do cartão.
+ * @returns {string} Nome do cartão ou o próprio ID se não encontrado.
+ */
+function getCardName(cardId) {
+    const card = store.data.cards.find(c => c.id === cardId)
+    return card ? card.nome : cardId
+}
+
+/**
+ * Efetivar todas as transações pendentes do cartão no período e registra
+ * uma despesa na conta bancária de débito com o valor pago.
+ *
+ * Fluxo:
+ * 1. Marca todas as transações pendentes do cartão no período como 'efetivada'.
+ * 2. Cria uma nova transação de despesa efetivada na conta de débito.
+ * 3. Persiste via scheduleAutoSave().
+ * 4. Exibe notificação de sucesso.
+ *
+ * Req 10.5: marcar transações pendentes como efetivadas + registrar despesa na conta de débito.
+ * Req 10.6: aviso de divergência tratado pelo InvoicePaymentModal antes de chamar esta função.
+ *
+ * @param {string} cardId — ID do cartão de crédito.
+ * @param {{ start: Date, end: Date }} period — Período de faturamento.
+ * @param {string} paymentAccountId — ID da conta bancária de débito.
+ * @param {number} amountPaid — Valor efetivamente pago.
+ */
+function payCardInvoice(cardId, period, paymentAccountId, amountPaid) {
+    const now = new Date().toISOString()
+
+    // 1. Efetivar todas as transações pendentes do cartão no período
+    store.data.transactions
+        .filter(t => {
+            if (t.origemTipo !== 'cartao' || t.origemId !== cardId) return false
+            if (t.tipo !== 'despesa' || t.status !== 'pendente') return false
+            const txDate = new Date(t.data)
+            const txDay = new Date(txDate.getFullYear(), txDate.getMonth(), txDate.getDate())
+            const startDay = new Date(period.start.getFullYear(), period.start.getMonth(), period.start.getDate())
+            const endDay = new Date(period.end.getFullYear(), period.end.getMonth(), period.end.getDate())
+            return txDay >= startDay && txDay <= endDay
+        })
+        .forEach(t => {
+            t.status = 'efetivada'
+            t.atualizadoEm = now
+        })
+
+    // 2. Registrar despesa efetivada na conta de débito
+    const cardNome = getCardName(cardId)
+    const periodoLabel = formatInvoicePeriodLabel(period)
+    const paymentTx = {
+        id: crypto.randomUUID(),
+        descricao: `Pagamento fatura ${cardNome} ${periodoLabel}`,
+        valor: amountPaid,
+        data: new Date().toISOString().split('T')[0],
+        tipo: 'despesa',
+        categoriaId: 'cat-outros-desp',
+        origemTipo: 'conta',
+        origemId: paymentAccountId,
+        status: 'efetivada',
+        criadoEm: now,
+        atualizadoEm: now,
+    }
+    store.data.transactions.push(paymentTx)
+
+    scheduleAutoSave()
+    NotificationService.success(`Fatura do cartão "${cardNome}" (${periodoLabel}) paga com sucesso.`)
+}
+
+// ============================================================
 // COMPONENTES VUE 3
 // ============================================================
 
@@ -2165,38 +2253,202 @@ const ChartWrapper = {
 }
 
 // ============================================================
-// VIEWS PLACEHOLDER (serão substituídas nas próximas tarefas)
+// VIEWS
 // ============================================================
 
 /**
  * WelcomeView — tela de boas-vindas exibida antes de abrir um arquivo.
+ *
  * Req 1.1: exibir opções de criar novo arquivo ou abrir existente.
+ * Req 1.2: criar novo arquivo inicializado com schema vazio.
+ * Req 1.3: abrir arquivo existente via File System Access API.
+ * Req 1.4: exibir mensagem descritiva para JSON inválido ou schema incompatível.
+ * Req 1.8: permanecer na tela de boas-vindas após erro ou cancelamento.
+ * Req 1.9: tratar AbortError silenciosamente (usuário cancelou o diálogo).
  */
 const WelcomeView = {
+    setup() {
+        /** @type {import('vue').Ref<boolean>} Controla estado de carregamento dos botões */
+        const isLoading = ref(false)
+
+        /** @type {import('vue').Ref<string>} Mensagem de erro descritiva para o usuário */
+        const errorMessage = ref('')
+
+        /**
+         * Converte o prefixo de erro da mensagem em uma mensagem amigável em português.
+         *
+         * @param {string} message — Mensagem de erro lançada pelo FileSystemService.
+         * @returns {string} Mensagem legível para o usuário.
+         */
+        function parseErrorMessage(message) {
+            if (message.startsWith('JSON_INVALID:')) {
+                return 'O arquivo selecionado não contém um JSON válido. Verifique se o arquivo foi corrompido.'
+            }
+            if (message.startsWith('SCHEMA_INVALID:')) {
+                const detail = message.replace('SCHEMA_INVALID:', '').trim()
+                return `O arquivo não é compatível com o CashBuilder. ${detail}`
+            }
+            if (message.startsWith('FILE_NOT_FOUND:')) {
+                return 'O arquivo não foi encontrado. Ele pode ter sido movido ou excluído.'
+            }
+            if (message.startsWith('PERMISSION_DENIED:')) {
+                return 'Permissão negada para acessar o arquivo.'
+            }
+            return 'Ocorreu um erro inesperado ao abrir o arquivo. Tente novamente.'
+        }
+
+        /**
+         * Cria um novo arquivo de dados via diálogo do SO.
+         * Inicializa o arquivo com schema vazio, carrega no store e navega para o dashboard.
+         *
+         * Req 1.2: inicializar arquivo com arrays vazios.
+         * Req 1.9: tratar AbortError (cancelamento) silenciosamente.
+         */
+        async function createFile() {
+            isLoading.value = true
+            errorMessage.value = ''
+
+            try {
+                const handle = await FileSystemService.createNewFile()
+
+                // Req 1.9: usuário cancelou o diálogo — retorna silenciosamente
+                if (handle === null) return
+
+                const data = await FileSystemService.readFile(handle)
+
+                store.fileHandle = handle
+                store.data = data
+                store.isFileOpen = true
+
+                Router.navigate('dashboard')
+            } catch (err) {
+                // Req 1.4 / 1.8: exibir mensagem descritiva e permanecer na tela
+                errorMessage.value = parseErrorMessage(err.message ?? '')
+            } finally {
+                isLoading.value = false
+            }
+        }
+
+        /**
+         * Abre um arquivo de dados existente via diálogo do SO.
+         * Lê, valida e carrega os dados no store, depois navega para o dashboard.
+         *
+         * Req 1.3: carregar arquivo existente via File System Access API.
+         * Req 1.4: exibir mensagem descritiva para JSON inválido ou schema incompatível.
+         * Req 1.9: tratar AbortError (cancelamento) silenciosamente.
+         */
+        async function openFile() {
+            isLoading.value = true
+            errorMessage.value = ''
+
+            try {
+                const handle = await FileSystemService.openExistingFile()
+
+                // Req 1.9: usuário cancelou o diálogo — retorna silenciosamente
+                if (handle === null) return
+
+                const data = await FileSystemService.readFile(handle)
+
+                store.fileHandle = handle
+                store.data = data
+                store.isFileOpen = true
+
+                Router.navigate('dashboard')
+            } catch (err) {
+                // Req 1.4 / 1.8: exibir mensagem descritiva e permanecer na tela
+                errorMessage.value = parseErrorMessage(err.message ?? '')
+            } finally {
+                isLoading.value = false
+            }
+        }
+
+        return { isLoading, errorMessage, createFile, openFile }
+    },
+
     template: `
-        <div class="container py-5 text-center">
+        <div class="container py-5">
             <div class="row justify-content-center">
-                <div class="col-12 col-md-8 col-lg-6">
-                    <i class="bi bi-cash-stack display-1 text-primary mb-4"></i>
+                <div class="col-12 col-md-8 col-lg-6 text-center">
+
+                    <!-- Ícone e título -->
+                    <i class="bi bi-cash-stack display-1 text-primary mb-4" aria-hidden="true"></i>
                     <h1 class="display-5 fw-bold mb-3">CashBuilder</h1>
                     <p class="lead text-muted mb-5">
                         Gerencie suas finanças pessoais de forma simples e offline.
                         Selecione ou crie um arquivo de dados para começar.
                     </p>
-                    <div class="d-flex flex-column flex-sm-row gap-3 justify-content-center">
-                        <button class="btn btn-primary btn-lg px-4 d-flex align-items-center gap-2 justify-content-center" disabled>
-                            <i class="bi bi-plus-circle"></i>
-                            Novo arquivo
-                        </button>
-                        <button class="btn btn-outline-primary btn-lg px-4 d-flex align-items-center gap-2 justify-content-center" disabled>
-                            <i class="bi bi-folder2-open"></i>
-                            Abrir arquivo
-                        </button>
+
+                    <!-- Alerta de erro — Req 1.4 / 1.8 -->
+                    <div
+                        v-if="errorMessage"
+                        class="alert alert-danger d-flex align-items-start gap-2 text-start mb-4"
+                        role="alert"
+                        aria-live="assertive"
+                        aria-atomic="true"
+                    >
+                        <i class="bi bi-exclamation-triangle-fill flex-shrink-0 mt-1" aria-hidden="true"></i>
+                        <span class="flex-grow-1">{{ errorMessage }}</span>
+                        <button
+                            type="button"
+                            class="btn-close flex-shrink-0"
+                            aria-label="Fechar alerta"
+                            @click.prevent="errorMessage = ''"
+                        ></button>
                     </div>
-                    <p class="text-muted small mt-4">
-                        <i class="bi bi-shield-check me-1"></i>
+
+                    <!-- Botões de ação -->
+                    <div class="d-flex flex-column flex-sm-row gap-3 justify-content-center">
+
+                        <!-- Criar novo arquivo — Req 1.2 -->
+                        <button
+                            class="btn btn-primary btn-lg px-4 d-flex align-items-center gap-2 justify-content-center"
+                            :disabled="isLoading"
+                            :aria-busy="isLoading"
+                            aria-label="Criar novo arquivo de dados"
+                            @click.prevent="createFile"
+                        >
+                            <span
+                                v-if="isLoading"
+                                class="spinner-border spinner-border-sm"
+                                role="status"
+                                aria-hidden="true"
+                            ></span>
+                            <i v-else class="bi bi-plus-circle" aria-hidden="true"></i>
+                            Criar novo arquivo
+                        </button>
+
+                        <!-- Abrir arquivo existente — Req 1.3 -->
+                        <button
+                            class="btn btn-outline-primary btn-lg px-4 d-flex align-items-center gap-2 justify-content-center"
+                            :disabled="isLoading"
+                            :aria-busy="isLoading"
+                            aria-label="Abrir arquivo de dados existente"
+                            @click.prevent="openFile"
+                        >
+                            <span
+                                v-if="isLoading"
+                                class="spinner-border spinner-border-sm"
+                                role="status"
+                                aria-hidden="true"
+                            ></span>
+                            <i v-else class="bi bi-folder2-open" aria-hidden="true"></i>
+                            Abrir arquivo existente
+                        </button>
+
+                    </div>
+
+                    <!-- Nota de privacidade -->
+                    <p class="text-muted small mt-4 mb-1">
+                        <i class="bi bi-shield-check me-1" aria-hidden="true"></i>
                         Seus dados ficam somente no seu dispositivo.
                     </p>
+
+                    <!-- Nota de compatibilidade de browser -->
+                    <p class="text-muted small">
+                        <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
+                        Requer um navegador baseado em Chromium (Chrome, Edge ou Opera) para acessar o sistema de arquivos.
+                    </p>
+
                 </div>
             </div>
         </div>
@@ -2216,54 +2468,4208 @@ const DashboardView = {
         </div>
     `,
 }
+/**
+/**
+ * AccountForm — modal Bootstrap 5 para criação e edição de Contas Bancárias.
+ *
+ * Modos de operação:
+ *  - Criação: `editingAccount` é null. Gera novo UUID e define criadoEm/atualizadoEm.
+ *  - Edição: `editingAccount` contém a conta original. Preserva id e criadoEm;
+ *    atualiza apenas os campos editáveis e atualizadoEm.
+ *
+ * Props:
+ *   editingAccount {Object|null} — conta sendo editada ou null para criação.
+ *
+ * Emits:
+ *   close — solicitação de fechar o modal (parent limpa editingAccount).
+ *
+ * Req 2.1: campos, limites de tamanho e range de saldo inicial.
+ * Req 2.2: salvar conta e exibir na lista ao submeter com campos válidos.
+ * Req 2.3: exibir mensagem de validação e impedir salvamento.
+ * Req 2.5: editar conta e atualizar saldos.
+ * Req 9.4: UUID gerado na criação e preservado na edição.
+ */
+const AccountForm = {
+    props: {
+        /** Conta sendo editada, ou null para criar nova */
+        editingAccount: {
+            type: Object,
+            default: null,
+        },
+    },
+
+    emits: ['close'],
+
+    setup(props, { emit }) {
+        /** Referência ao elemento DOM do modal Bootstrap */
+        const modalEl = ref(null)
+        /** Instância Bootstrap.Modal */
+        let bsModal = null
+
+        // ---- Estado do formulário ----
+        const form = reactive({
+            nome: '',
+            tipo: '',
+            instituicao: '',
+            saldoInicial: null,
+        })
+
+        /** Erros de validação por campo — mapeados de ValidationService.validateAccount */
+        const errors = reactive({})
+
+        /** Indica se o formulário está sendo submetido (evita duplo envio) */
+        const isSubmitting = ref(false)
+
+        /** Título do modal baseado no modo */
+        const modalTitle = computed(() =>
+            props.editingAccount ? 'Editar Conta' : 'Nova Conta'
+        )
+
+        /** true quando está em modo edição */
+        const isEditing = computed(() => props.editingAccount !== null)
+
+        /**
+         * Preenche o formulário com os dados da conta sendo editada,
+         * ou limpa tudo para criação.
+         */
+        function resetForm() {
+            // Limpa erros anteriores
+            Object.keys(errors).forEach(k => delete errors[k])
+
+            if (props.editingAccount) {
+                form.nome = props.editingAccount.nome ?? ''
+                form.tipo = props.editingAccount.tipo ?? ''
+                form.instituicao = props.editingAccount.instituicao ?? ''
+                form.saldoInicial = props.editingAccount.saldoInicial ?? null
+            } else {
+                form.nome = ''
+                form.tipo = ''
+                form.instituicao = ''
+                form.saldoInicial = null
+            }
+        }
+
+        /**
+         * Abre o modal Bootstrap 5 programaticamente e reinicia o formulário.
+         * Chamado pelo AccountsView via ref de componente (accountForm.value.open()).
+         */
+        function open() {
+            resetForm()
+            bsModal?.show()
+        }
+
+        /**
+         * Fecha o modal e emite 'close' para o pai limpar o estado de edição.
+         */
+        function close() {
+            bsModal?.hide()
+            emit('close')
+        }
+
+        /**
+         * Valida e persiste a conta no store.
+         * - Criação: gera UUID, define criadoEm e atualizadoEm.
+         * - Edição: preserva id e criadoEm, atualiza atualizadoEm.
+         * Chama scheduleAutoSave() após a mutação.
+         *
+         * Req 2.2: salvar conta válida e exibir na lista.
+         * Req 2.3: exibir erros inline e bloquear salvamento.
+         * Req 9.4: UUID gerado na criação e preservado na edição.
+         */
+        async function onSubmit() {
+            if (isSubmitting.value) return
+
+            // Limpa erros anteriores
+            Object.keys(errors).forEach(k => delete errors[k])
+
+            // Monta o payload de validação (trimming do nome e instituição)
+            const payload = {
+                nome: form.nome?.trim() ?? '',
+                tipo: form.tipo,
+                instituicao: form.instituicao?.trim() || null,
+                saldoInicial: form.saldoInicial,
+            }
+
+            // Valida via ValidationService antes de persistir (Req 2.3)
+            const validation = ValidationService.validateAccount(payload)
+            if (!validation.valid) {
+                Object.assign(errors, validation.errors)
+                return
+            }
+
+            isSubmitting.value = true
+            try {
+                const now = new Date().toISOString()
+
+                if (isEditing.value) {
+                    // Modo edição: preserva id e criadoEm (Req 9.4)
+                    const index = store.data.accounts.findIndex(
+                        a => a.id === props.editingAccount.id
+                    )
+                    if (index !== -1) {
+                        store.data.accounts[index] = {
+                            id: props.editingAccount.id,
+                            criadoEm: props.editingAccount.criadoEm,
+                            nome: payload.nome,
+                            tipo: payload.tipo,
+                            instituicao: payload.instituicao,
+                            saldoInicial: payload.saldoInicial,
+                            atualizadoEm: now,
+                        }
+                    }
+                    NotificationService.success(`Conta "${payload.nome}" atualizada com sucesso.`)
+                } else {
+                    // Modo criação: gera UUID (Req 9.4)
+                    const newAccount = {
+                        id: crypto.randomUUID(),
+                        nome: payload.nome,
+                        tipo: payload.tipo,
+                        instituicao: payload.instituicao,
+                        saldoInicial: payload.saldoInicial,
+                        criadoEm: now,
+                        atualizadoEm: now,
+                    }
+                    store.data.accounts.push(newAccount)
+                    NotificationService.success(`Conta "${payload.nome}" criada com sucesso.`)
+                }
+
+                scheduleAutoSave()
+                close()
+            } finally {
+                isSubmitting.value = false
+            }
+        }
+
+        // Inicializa o modal Bootstrap 5 após o componente ser montado
+        onMounted(() => {
+            if (modalEl.value) {
+                bsModal = new bootstrap.Modal(modalEl.value, { backdrop: 'static' })
+                // Limpa o estado ao fechar pelo backdrop ou teclado (Esc com backdrop:static é ignorado)
+                modalEl.value.addEventListener('hidden.bs.modal', () => {
+                    emit('close')
+                })
+            }
+        })
+
+        // Quando editingAccount muda de fora (ex.: usuário clica em "editar" outra conta),
+        // atualiza o formulário sem precisar reabrir o modal
+        watch(
+            () => props.editingAccount,
+            () => {
+                if (props.editingAccount !== undefined) {
+                    resetForm()
+                }
+            }
+        )
+
+        return {
+            modalEl,
+            form,
+            errors,
+            isSubmitting,
+            modalTitle,
+            isEditing,
+            open,
+            close,
+            onSubmit,
+        }
+    },
+
+    template: `
+        <div
+            ref="modalEl"
+            class="modal fade"
+            tabindex="-1"
+            role="dialog"
+            :aria-labelledby="isEditing ? 'accountFormTitleEdit' : 'accountFormTitleNew'"
+            aria-modal="true"
+        >
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content">
+
+                    <!-- Cabeçalho -->
+                    <div class="modal-header">
+                        <h5
+                            class="modal-title d-flex align-items-center gap-2"
+                            :id="isEditing ? 'accountFormTitleEdit' : 'accountFormTitleNew'"
+                        >
+                            <i :class="isEditing ? 'bi bi-pencil-square' : 'bi bi-plus-circle'" aria-hidden="true"></i>
+                            {{ modalTitle }}
+                        </h5>
+                        <button
+                            type="button"
+                            class="btn-close"
+                            aria-label="Fechar"
+                            :disabled="isSubmitting"
+                            @click="close"
+                        ></button>
+                    </div>
+
+                    <!-- Corpo -->
+                    <div class="modal-body">
+                        <form
+                            id="account-form"
+                            novalidate
+                            @submit.prevent="onSubmit"
+                        >
+
+                            <!-- Nome da conta -->
+                            <div class="mb-3">
+                                <label for="accountNome" class="form-label">
+                                    Nome da conta
+                                    <span class="text-danger ms-1" aria-hidden="true">*</span>
+                                </label>
+                                <input
+                                    id="accountNome"
+                                    v-model="form.nome"
+                                    type="text"
+                                    class="form-control"
+                                    :class="{ 'is-invalid': errors.nome }"
+                                    maxlength="100"
+                                    placeholder="Ex.: Conta Corrente Nubank"
+                                    required
+                                    autocomplete="off"
+                                    aria-required="true"
+                                    :aria-describedby="errors.nome ? 'accountNomeError' : undefined"
+                                    :aria-invalid="errors.nome ? 'true' : undefined"
+                                />
+                                <div
+                                    v-if="errors.nome"
+                                    id="accountNomeError"
+                                    class="invalid-feedback"
+                                    role="alert"
+                                >
+                                    {{ errors.nome }}
+                                </div>
+                            </div>
+
+                            <!-- Tipo da conta -->
+                            <div class="mb-3">
+                                <label for="accountTipo" class="form-label">
+                                    Tipo
+                                    <span class="text-danger ms-1" aria-hidden="true">*</span>
+                                </label>
+                                <select
+                                    id="accountTipo"
+                                    v-model="form.tipo"
+                                    class="form-select"
+                                    :class="{ 'is-invalid': errors.tipo }"
+                                    required
+                                    aria-required="true"
+                                    :aria-describedby="errors.tipo ? 'accountTipoError' : undefined"
+                                    :aria-invalid="errors.tipo ? 'true' : undefined"
+                                >
+                                    <option value="" disabled>Selecione o tipo</option>
+                                    <option value="corrente">Conta Corrente</option>
+                                    <option value="poupanca">Poupança</option>
+                                    <option value="investimento">Investimento</option>
+                                    <option value="outro">Outro</option>
+                                </select>
+                                <div
+                                    v-if="errors.tipo"
+                                    id="accountTipoError"
+                                    class="invalid-feedback"
+                                    role="alert"
+                                >
+                                    {{ errors.tipo }}
+                                </div>
+                            </div>
+
+                            <!-- Instituição financeira (opcional) -->
+                            <div class="mb-3">
+                                <label for="accountInstituicao" class="form-label">
+                                    Instituição financeira
+                                    <span class="text-muted small ms-1">(opcional)</span>
+                                </label>
+                                <input
+                                    id="accountInstituicao"
+                                    v-model="form.instituicao"
+                                    type="text"
+                                    class="form-control"
+                                    :class="{ 'is-invalid': errors.instituicao }"
+                                    maxlength="100"
+                                    placeholder="Ex.: Nubank, Itaú, Bradesco"
+                                    autocomplete="off"
+                                    :aria-describedby="errors.instituicao ? 'accountInstituicaoError' : undefined"
+                                    :aria-invalid="errors.instituicao ? 'true' : undefined"
+                                />
+                                <div
+                                    v-if="errors.instituicao"
+                                    id="accountInstituicaoError"
+                                    class="invalid-feedback"
+                                    role="alert"
+                                >
+                                    {{ errors.instituicao }}
+                                </div>
+                            </div>
+
+                            <!-- Saldo inicial -->
+                            <currency-input
+                                id="accountSaldoInicial"
+                                v-model="form.saldoInicial"
+                                label="Saldo inicial"
+                                :min="-9999999.99"
+                                :max="9999999.99"
+                                :required="true"
+                            />
+                            <div
+                                v-if="errors.saldoInicial"
+                                class="text-danger small mt-n2 mb-3"
+                                role="alert"
+                            >
+                                {{ errors.saldoInicial }}
+                            </div>
+
+                        </form>
+                    </div>
+
+                    <!-- Rodapé -->
+                    <div class="modal-footer">
+                        <button
+                            type="button"
+                            class="btn btn-secondary"
+                            :disabled="isSubmitting"
+                            @click="close"
+                        >
+                            <i class="bi bi-x-lg me-1" aria-hidden="true"></i>
+                            Cancelar
+                        </button>
+                        <button
+                            type="submit"
+                            form="account-form"
+                            class="btn btn-primary d-flex align-items-center gap-2"
+                            :disabled="isSubmitting"
+                            :aria-busy="isSubmitting"
+                        >
+                            <span
+                                v-if="isSubmitting"
+                                class="spinner-border spinner-border-sm"
+                                role="status"
+                                aria-hidden="true"
+                            ></span>
+                            <i v-else :class="isEditing ? 'bi bi-check-lg' : 'bi bi-plus-lg'" aria-hidden="true"></i>
+                            {{ isEditing ? 'Salvar alterações' : 'Criar conta' }}
+                        </button>
+                    </div>
+
+                </div>
+            </div>
+        </div>
+    `,
+}
+
+// ============================================================
+// VIEWS
+// ============================================================
+
+/**
+ * AccountsView — listagem de contas bancárias com saldo efetivado e projetado.
+ *
+ * Integra o AccountForm modal para criação e edição de contas,
+ * além da exclusão com confirmação e remoção em cascata de transações.
+ *
+ * Req 2.1–2.3, 2.5: formulário de conta com validação e persistência.
+ * Req 2.4: exibir saldo efetivado e projetado por conta.
+ * Req 2.6: confirmação antes de excluir + remoção da conta e transações associadas.
+ * Req 2.7: listagem de contas com informações completas.
+ * Req 9.5: remoção em cascata de transações + recálculo reativo de orçamentos afetados.
+ * Req 10.7: saldo efetivado e projetado visualmente distinguíveis.
+ */
 const AccountsView = {
+    components: { AccountForm },
+
+    setup() {
+        const accounts = computed(() => store.data.accounts)
+        const transactions = computed(() => store.data.transactions)
+
+        /** Referência ao componente AccountForm para chamar open() */
+        const accountFormRef = ref(null)
+
+        /** Conta sendo editada; null quando o modal está em modo criação */
+        const editingAccount = ref(null)
+
+        /** Mapa de tipo → rótulo legível em pt-BR */
+        const TIPO_LABELS = {
+            corrente: 'Conta Corrente',
+            poupanca: 'Poupança',
+            investimento: 'Investimento',
+            outro: 'Outro',
+        }
+
+        /** Mapa de tipo → classe de badge Bootstrap */
+        const TIPO_BADGE_CLASS = {
+            corrente: 'bg-primary',
+            poupanca: 'bg-success',
+            investimento: 'bg-warning text-dark',
+            outro: 'bg-secondary',
+        }
+
+        function tipoLabel(tipo) {
+            return TIPO_LABELS[tipo] ?? tipo
+        }
+
+        function tipoBadgeClass(tipo) {
+            return TIPO_BADGE_CLASS[tipo] ?? 'bg-secondary'
+        }
+
+        function getBalance(accountId) {
+            return CalculationService.getAccountBalance(accountId, transactions.value)
+        }
+
+        function getProjectedBalance(accountId) {
+            return CalculationService.getAccountProjectedBalance(accountId, transactions.value)
+        }
+
+        function balanceColorClass(value) {
+            if (value > 0) return 'text-success'
+            if (value < 0) return 'text-danger'
+            return 'text-secondary'
+        }
+
+        /**
+         * Abre o AccountForm em modo criação.
+         * Req 2.1, 2.2: formulário de nova conta.
+         */
+        function onNewAccount() {
+            editingAccount.value = null
+            accountFormRef.value?.open()
+        }
+
+        /**
+         * Abre o AccountForm em modo edição com a conta selecionada.
+         * Req 2.5: editar conta e atualizar saldos.
+         * @param {Object} account — Conta a ser editada.
+         */
+        function onEditAccount(account) {
+            editingAccount.value = account
+            accountFormRef.value?.open()
+        }
+
+        /**
+         * Limpa o estado de edição quando o modal é fechado.
+         */
+        function onFormClose() {
+            editingAccount.value = null
+        }
+
+        /**
+         * Exibe confirmação e exclui a conta com todas as transações associadas.
+         * Após a remoção em cascata, os valores realizados dos orçamentos são
+         * recalculados automaticamente pela reatividade do Vue (as transações
+         * removidas deixam de ser consideradas em CalculationService.getBudgetRealized).
+         *
+         * Req 2.6: confirmação antes de excluir + remoção da conta e transações.
+         * Req 9.5: remoção em cascata de transações + recálculo de orçamentos afetados.
+         *
+         * @param {Object} account — Conta a ser excluída.
+         */
+        async function onDeleteAccount(account) {
+            const confirmed = await NotificationService.confirm(
+                `Tem certeza que deseja excluir a conta "${account.nome}"? ` +
+                `Todas as transações associadas a esta conta também serão removidas permanentemente. ` +
+                `Esta ação não pode ser desfeita.`,
+                'Excluir Conta'
+            )
+            if (!confirmed) return
+
+            // Remove todas as transações cujo origemTipo seja 'conta' e origemId seja o id da conta
+            // Req 9.5: remoção em cascata
+            store.data.transactions = store.data.transactions.filter(
+                t => !(t.origemTipo === 'conta' && t.origemId === account.id)
+            )
+
+            // Remove a conta do store
+            // Req 2.6: remover conta do Arquivo de Dados
+            store.data.accounts = store.data.accounts.filter(a => a.id !== account.id)
+
+            scheduleAutoSave()
+            NotificationService.success(`Conta "${account.nome}" e suas transações foram removidas com sucesso.`)
+        }
+
+        return {
+            accounts,
+            accountFormRef,
+            editingAccount,
+            tipoLabel,
+            tipoBadgeClass,
+            getBalance,
+            getProjectedBalance,
+            balanceColorClass,
+            formatCurrency,
+            onNewAccount,
+            onEditAccount,
+            onFormClose,
+            onDeleteAccount,
+        }
+    },
+
     template: `
         <div class="container py-4">
-            <div class="row">
-                <div class="col-12">
-                    <h2 class="mb-3">Contas Bancárias</h2>
-                    <p class="text-muted">Em construção…</p>
+
+            <!-- Cabeçalho da página -->
+            <div class="d-flex align-items-center justify-content-between mb-4 flex-wrap gap-2">
+                <div>
+                    <h2 class="mb-0 fw-bold d-flex align-items-center gap-2">
+                        <i class="bi bi-bank text-primary" aria-hidden="true"></i>
+                        Contas Bancárias
+                    </h2>
+                    <p class="text-muted small mb-0 mt-1">
+                        {{ accounts.length }} {{ accounts.length === 1 ? 'conta cadastrada' : 'contas cadastradas' }}
+                    </p>
+                </div>
+                <button
+                    class="btn btn-primary d-flex align-items-center gap-2"
+                    @click="onNewAccount"
+                    aria-label="Adicionar nova conta bancária"
+                >
+                    <i class="bi bi-plus-circle" aria-hidden="true"></i>
+                    Nova Conta
+                </button>
+            </div>
+
+            <!-- Estado vazio -->
+            <div
+                v-if="accounts.length === 0"
+                class="text-center py-5 bg-white rounded-3 border shadow-sm"
+                role="status"
+                aria-label="Nenhuma conta cadastrada"
+            >
+                <i class="bi bi-bank2 display-3 text-muted mb-3 d-block" aria-hidden="true"></i>
+                <h5 class="fw-semibold text-dark mb-2">Nenhuma conta cadastrada</h5>
+                <p class="text-muted mb-4 px-3">
+                    Adicione suas contas bancárias para acompanhar seus saldos e movimentações.
+                </p>
+                <button
+                    class="btn btn-primary d-inline-flex align-items-center gap-2"
+                    @click="onNewAccount"
+                >
+                    <i class="bi bi-plus-circle" aria-hidden="true"></i>
+                    Adicionar primeira conta
+                </button>
+            </div>
+
+            <!-- Lista de contas -->
+            <div v-else class="row g-3" role="list" aria-label="Lista de contas bancárias">
+                <div
+                    v-for="account in accounts"
+                    :key="account.id"
+                    class="col-12 col-md-6 col-xl-4"
+                    role="listitem"
+                >
+                    <article class="card h-100 shadow-sm border-0">
+                        <div class="card-body d-flex flex-column gap-3">
+
+                            <!-- Cabeçalho do card: nome + tipo + ações -->
+                            <div class="d-flex align-items-start justify-content-between gap-2">
+                                <div class="flex-grow-1 min-width-0">
+                                    <h5 class="card-title mb-1 fw-semibold text-truncate" :title="account.nome">
+                                        {{ account.nome }}
+                                    </h5>
+                                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                                        <span
+                                            class="badge rounded-pill"
+                                            :class="tipoBadgeClass(account.tipo)"
+                                        >
+                                            {{ tipoLabel(account.tipo) }}
+                                        </span>
+                                        <span class="text-muted small d-flex align-items-center gap-1">
+                                            <i class="bi bi-building" aria-hidden="true"></i>
+                                            {{ account.instituicao || '—' }}
+                                        </span>
+                                    </div>
+                                </div>
+
+                                <!-- Botões de ação -->
+                                <div class="d-flex gap-1 flex-shrink-0">
+                                    <button
+                                        class="btn btn-sm btn-outline-secondary"
+                                        :aria-label="'Editar conta ' + account.nome"
+                                        :title="'Editar ' + account.nome"
+                                        @click="onEditAccount(account)"
+                                    >
+                                        <i class="bi bi-pencil" aria-hidden="true"></i>
+                                    </button>
+                                    <button
+                                        class="btn btn-sm btn-outline-danger"
+                                        :aria-label="'Excluir conta ' + account.nome"
+                                        :title="'Excluir ' + account.nome"
+                                        @click="onDeleteAccount(account)"
+                                    >
+                                        <i class="bi bi-trash" aria-hidden="true"></i>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Divisor -->
+                            <hr class="my-0" />
+
+                            <!-- Saldos: efetivado e projetado -->
+                            <div class="d-flex flex-column gap-2">
+
+                                <!-- Saldo Efetivado -->
+                                <div class="d-flex align-items-center justify-content-between">
+                                    <div class="d-flex align-items-center gap-2 text-muted small">
+                                        <i class="bi bi-check-circle-fill text-success" aria-hidden="true"></i>
+                                        <span>Saldo Efetivado</span>
+                                    </div>
+                                    <span
+                                        class="fw-bold fs-6"
+                                        :class="balanceColorClass(getBalance(account.id))"
+                                        :aria-label="'Saldo efetivado: ' + formatCurrency(getBalance(account.id))"
+                                    >
+                                        {{ formatCurrency(getBalance(account.id)) }}
+                                    </span>
+                                </div>
+
+                                <!-- Saldo Projetado -->
+                                <div class="d-flex align-items-center justify-content-between">
+                                    <div class="d-flex align-items-center gap-2 text-muted small">
+                                        <i class="bi bi-hourglass-split text-warning" aria-hidden="true"></i>
+                                        <span>Saldo Projetado</span>
+                                    </div>
+                                    <span
+                                        class="fw-semibold"
+                                        :class="balanceColorClass(getProjectedBalance(account.id))"
+                                        :aria-label="'Saldo projetado: ' + formatCurrency(getProjectedBalance(account.id))"
+                                    >
+                                        {{ formatCurrency(getProjectedBalance(account.id)) }}
+                                    </span>
+                                </div>
+
+                            </div>
+
+                        </div>
+                    </article>
+                </div>
+            </div>
+
+            <!-- Modal de criação/edição de conta -->
+            <account-form
+                ref="accountFormRef"
+                :editing-account="editingAccount"
+                @close="onFormClose"
+            />
+
+        </div>
+    `,
+}
+
+// ============================================================
+// CARD FORM — Modal de criação e edição de cartões de crédito
+// ============================================================
+
+/**
+ * CardForm — modal Bootstrap 5 para criação e edição de Cartões de Crédito.
+ *
+ * Modos de operação:
+ *  - Criação: `editingCard` é null. Gera novo UUID e define criadoEm/atualizadoEm.
+ *  - Edição: `editingCard` contém o cartão original. Preserva id e criadoEm;
+ *    atualiza apenas os campos editáveis e atualizadoEm.
+ *
+ * Props:
+ *   editingCard {Object|null} — cartão sendo editado ou null para criação.
+ *
+ * Emits:
+ *   close — solicitação de fechar o modal (parent limpa editingCard).
+ *
+ * Req 3.1: campos, limites de tamanho, range de limite e dia de fechamento 1–31.
+ * Req 3.2: salvar cartão e exibir na lista ao submeter com campos válidos.
+ * Req 3.3: exibir cartão na lista imediatamente após salvar.
+ * Req 3.4: exibir mensagem de validação e impedir salvamento.
+ * Req 3.7: editar cartão e recalcular totais de fatura.
+ * Req 9.4: UUID gerado na criação e preservado na edição.
+ */
+const CardForm = {
+    props: {
+        /** Cartão sendo editado, ou null para criar novo */
+        editingCard: {
+            type: Object,
+            default: null,
+        },
+    },
+
+    emits: ['close'],
+
+    setup(props, { emit }) {
+        /** Referência ao elemento DOM do modal Bootstrap */
+        const modalEl = ref(null)
+        /** Instância Bootstrap.Modal */
+        let bsModal = null
+
+        // ---- Estado do formulário ----
+        const form = reactive({
+            nome: '',
+            bandeira: '',
+            limite: null,
+            diaFechamento: '',
+        })
+
+        /** Erros de validação por campo — mapeados de ValidationService.validateCard */
+        const errors = reactive({})
+
+        /** Indica se o formulário está sendo submetido (evita duplo envio) */
+        const isSubmitting = ref(false)
+
+        /** Título do modal baseado no modo */
+        const modalTitle = computed(() =>
+            props.editingCard ? 'Editar Cartão' : 'Novo Cartão'
+        )
+
+        /** true quando está em modo edição */
+        const isEditing = computed(() => props.editingCard !== null)
+
+        /**
+         * Preenche o formulário com os dados do cartão sendo editado,
+         * ou limpa tudo para criação.
+         */
+        function resetForm() {
+            // Limpa erros anteriores
+            Object.keys(errors).forEach(k => delete errors[k])
+
+            if (props.editingCard) {
+                form.nome = props.editingCard.nome ?? ''
+                form.bandeira = props.editingCard.bandeira ?? ''
+                form.limite = props.editingCard.limite ?? null
+                form.diaFechamento = props.editingCard.diaFechamento ?? ''
+            } else {
+                form.nome = ''
+                form.bandeira = ''
+                form.limite = null
+                form.diaFechamento = ''
+            }
+        }
+
+        /**
+         * Abre o modal Bootstrap 5 programaticamente e reinicia o formulário.
+         * Chamado pelo CardsView via ref de componente (cardFormRef.value.open()).
+         */
+        function open() {
+            resetForm()
+            bsModal?.show()
+        }
+
+        /**
+         * Fecha o modal e emite 'close' para o pai limpar o estado de edição.
+         */
+        function close() {
+            bsModal?.hide()
+            emit('close')
+        }
+
+        /**
+         * Valida e persiste o cartão no store.
+         * - Criação: gera UUID, define criadoEm e atualizadoEm.
+         * - Edição: preserva id e criadoEm, atualiza atualizadoEm.
+         * Chama scheduleAutoSave() após a mutação.
+         *
+         * Req 3.2: salvar cartão válido no Arquivo de Dados.
+         * Req 3.3: exibir cartão na lista imediatamente.
+         * Req 3.4: exibir erros inline e bloquear salvamento.
+         * Req 9.4: UUID gerado na criação e preservado na edição.
+         */
+        async function onSubmit() {
+            if (isSubmitting.value) return
+
+            // Limpa erros anteriores
+            Object.keys(errors).forEach(k => delete errors[k])
+
+            // Parseia diaFechamento como inteiro
+            const diaFechamentoRaw = form.diaFechamento
+            const diaFechamento = diaFechamentoRaw !== '' && diaFechamentoRaw !== null
+                ? parseInt(diaFechamentoRaw, 10)
+                : ''
+
+            // Monta o payload de validação
+            const payload = {
+                nome: form.nome?.trim() ?? '',
+                bandeira: form.bandeira?.trim() || null,
+                limite: form.limite,
+                diaFechamento: Number.isNaN(diaFechamento) ? '' : diaFechamento,
+            }
+
+            // Valida via ValidationService antes de persistir (Req 3.4)
+            const validation = ValidationService.validateCard(payload)
+            if (!validation.valid) {
+                Object.assign(errors, validation.errors)
+                return
+            }
+
+            isSubmitting.value = true
+            try {
+                const now = new Date().toISOString()
+
+                if (isEditing.value) {
+                    // Modo edição: preserva id e criadoEm (Req 9.4)
+                    const index = store.data.cards.findIndex(
+                        c => c.id === props.editingCard.id
+                    )
+                    if (index !== -1) {
+                        store.data.cards[index] = {
+                            id: props.editingCard.id,
+                            criadoEm: props.editingCard.criadoEm,
+                            nome: payload.nome,
+                            bandeira: payload.bandeira,
+                            limite: payload.limite,
+                            diaFechamento: payload.diaFechamento,
+                            atualizadoEm: now,
+                        }
+                    }
+                    NotificationService.success(`Cartão "${payload.nome}" atualizado com sucesso.`)
+                } else {
+                    // Modo criação: gera UUID (Req 9.4)
+                    const newCard = {
+                        id: crypto.randomUUID(),
+                        nome: payload.nome,
+                        bandeira: payload.bandeira,
+                        limite: payload.limite,
+                        diaFechamento: payload.diaFechamento,
+                        criadoEm: now,
+                        atualizadoEm: now,
+                    }
+                    store.data.cards.push(newCard)
+                    NotificationService.success(`Cartão "${payload.nome}" criado com sucesso.`)
+                }
+
+                scheduleAutoSave()
+                close()
+            } finally {
+                isSubmitting.value = false
+            }
+        }
+
+        // Inicializa o modal Bootstrap 5 após o componente ser montado
+        onMounted(() => {
+            if (modalEl.value) {
+                bsModal = new bootstrap.Modal(modalEl.value, { backdrop: 'static' })
+                // Emite 'close' quando o modal é fechado pelo Bootstrap (ex.: botão X)
+                modalEl.value.addEventListener('hidden.bs.modal', () => {
+                    emit('close')
+                })
+            }
+        })
+
+        // Quando editingCard muda externamente (usuário clica em "editar" outro cartão),
+        // atualiza o formulário sem precisar reabrir o modal
+        watch(
+            () => props.editingCard,
+            () => {
+                if (props.editingCard !== undefined) {
+                    resetForm()
+                }
+            }
+        )
+
+        return {
+            modalEl,
+            form,
+            errors,
+            isSubmitting,
+            modalTitle,
+            isEditing,
+            open,
+            close,
+            onSubmit,
+        }
+    },
+
+    template: `
+        <div
+            ref="modalEl"
+            class="modal fade"
+            tabindex="-1"
+            role="dialog"
+            :aria-labelledby="isEditing ? 'cardFormTitleEdit' : 'cardFormTitleNew'"
+            aria-modal="true"
+        >
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content">
+
+                    <!-- Cabeçalho -->
+                    <div class="modal-header">
+                        <h5
+                            class="modal-title d-flex align-items-center gap-2"
+                            :id="isEditing ? 'cardFormTitleEdit' : 'cardFormTitleNew'"
+                        >
+                            <i :class="isEditing ? 'bi bi-pencil-square' : 'bi bi-plus-circle'" aria-hidden="true"></i>
+                            {{ modalTitle }}
+                        </h5>
+                        <button
+                            type="button"
+                            class="btn-close"
+                            aria-label="Fechar"
+                            :disabled="isSubmitting"
+                            @click="close"
+                        ></button>
+                    </div>
+
+                    <!-- Corpo -->
+                    <div class="modal-body">
+                        <form
+                            id="card-form"
+                            novalidate
+                            @submit.prevent="onSubmit"
+                        >
+
+                            <!-- Nome do cartão -->
+                            <div class="mb-3">
+                                <label for="cardNome" class="form-label">
+                                    Nome do cartão
+                                    <span class="text-danger ms-1" aria-hidden="true">*</span>
+                                </label>
+                                <input
+                                    id="cardNome"
+                                    v-model="form.nome"
+                                    type="text"
+                                    class="form-control"
+                                    :class="{ 'is-invalid': errors.nome }"
+                                    maxlength="100"
+                                    placeholder="Ex.: Nubank Roxinho"
+                                    required
+                                    autocomplete="off"
+                                    aria-required="true"
+                                    :aria-describedby="errors.nome ? 'cardNomeError' : undefined"
+                                    :aria-invalid="errors.nome ? 'true' : undefined"
+                                />
+                                <div
+                                    v-if="errors.nome"
+                                    id="cardNomeError"
+                                    class="invalid-feedback"
+                                    role="alert"
+                                >
+                                    {{ errors.nome }}
+                                </div>
+                            </div>
+
+                            <!-- Bandeira (opcional) -->
+                            <div class="mb-3">
+                                <label for="cardBandeira" class="form-label">
+                                    Bandeira
+                                    <span class="text-muted small ms-1">(opcional)</span>
+                                </label>
+                                <input
+                                    id="cardBandeira"
+                                    v-model="form.bandeira"
+                                    type="text"
+                                    class="form-control"
+                                    :class="{ 'is-invalid': errors.bandeira }"
+                                    maxlength="100"
+                                    placeholder="Ex.: Visa, Mastercard, Elo"
+                                    autocomplete="off"
+                                    :aria-describedby="errors.bandeira ? 'cardBandeiraError' : undefined"
+                                    :aria-invalid="errors.bandeira ? 'true' : undefined"
+                                />
+                                <div
+                                    v-if="errors.bandeira"
+                                    id="cardBandeiraError"
+                                    class="invalid-feedback"
+                                    role="alert"
+                                >
+                                    {{ errors.bandeira }}
+                                </div>
+                            </div>
+
+                            <!-- Limite de crédito -->
+                            <currency-input
+                                id="cardLimite"
+                                v-model="form.limite"
+                                label="Limite de crédito"
+                                :min="0.01"
+                                :max="9999999.99"
+                                :required="true"
+                            />
+                            <div
+                                v-if="errors.limite"
+                                class="text-danger small mt-n2 mb-3"
+                                role="alert"
+                            >
+                                {{ errors.limite }}
+                            </div>
+
+                            <!-- Dia de fechamento da fatura -->
+                            <div class="mb-3">
+                                <label for="cardDiaFechamento" class="form-label">
+                                    Dia de fechamento da fatura
+                                    <span class="text-danger ms-1" aria-hidden="true">*</span>
+                                </label>
+                                <input
+                                    id="cardDiaFechamento"
+                                    v-model="form.diaFechamento"
+                                    type="number"
+                                    class="form-control"
+                                    :class="{ 'is-invalid': errors.diaFechamento }"
+                                    min="1"
+                                    max="31"
+                                    step="1"
+                                    placeholder="Ex.: 10"
+                                    required
+                                    autocomplete="off"
+                                    aria-required="true"
+                                    :aria-describedby="errors.diaFechamento ? 'cardDiaFechamentoError' : undefined"
+                                    :aria-invalid="errors.diaFechamento ? 'true' : undefined"
+                                />
+                                <div class="form-text">
+                                    Informe um dia entre 1 e 31.
+                                </div>
+                                <div
+                                    v-if="errors.diaFechamento"
+                                    id="cardDiaFechamentoError"
+                                    class="invalid-feedback"
+                                    role="alert"
+                                >
+                                    {{ errors.diaFechamento }}
+                                </div>
+                            </div>
+
+                        </form>
+                    </div>
+
+                    <!-- Rodapé -->
+                    <div class="modal-footer">
+                        <button
+                            type="button"
+                            class="btn btn-secondary"
+                            :disabled="isSubmitting"
+                            @click="close"
+                        >
+                            <i class="bi bi-x-lg me-1" aria-hidden="true"></i>
+                            Cancelar
+                        </button>
+                        <button
+                            type="submit"
+                            form="card-form"
+                            class="btn btn-primary d-flex align-items-center gap-2"
+                            :disabled="isSubmitting"
+                            :aria-busy="isSubmitting"
+                        >
+                            <span
+                                v-if="isSubmitting"
+                                class="spinner-border spinner-border-sm"
+                                role="status"
+                                aria-hidden="true"
+                            ></span>
+                            <i v-else :class="isEditing ? 'bi bi-check-lg' : 'bi bi-plus-lg'" aria-hidden="true"></i>
+                            {{ isEditing ? 'Salvar alterações' : 'Criar cartão' }}
+                        </button>
+                    </div>
+
                 </div>
             </div>
         </div>
     `,
 }
+
+// ============================================================
+// INVOICE PAYMENT MODAL — Modal de pagamento de fatura de cartão
+// ============================================================
+
+/**
+ * InvoicePaymentModal — modal Bootstrap 5 para pagamento de fatura de cartão de crédito.
+ *
+ * Exibe o total calculado da fatura do período corrente, permite selecionar a conta
+ * bancária de débito e informar o valor pago. Exibe aviso quando o valor pago difere
+ * do total da fatura calculado.
+ *
+ * Props:
+ *   card {Object|null} — CartaoCredito selecionado para pagamento. Modal abre quando
+ *                         este prop é não-nulo.
+ *
+ * Emits:
+ *   close — solicitado ao cancelar ou após confirmar pagamento.
+ *
+ * Req 10.5: marcar transações pendentes como efetivadas + registrar despesa na conta de débito.
+ * Req 10.6: exibir aviso quando valor pago difere do total da fatura.
+ */
+const InvoicePaymentModal = {
+    props: {
+        /** Cartão selecionado para pagamento; null = modal fechado */
+        card: {
+            type: Object,
+            default: null,
+        },
+    },
+
+    emits: ['close'],
+
+    setup(props, { emit }) {
+        /** Referência ao elemento DOM do modal Bootstrap */
+        const modalEl = ref(null)
+        /** Instância Bootstrap.Modal (criada em onMounted) */
+        let bsModal = null
+
+        /** ID da conta bancária de débito selecionada */
+        const debitAccountId = ref('')
+
+        /** Valor pago informado pelo usuário */
+        const amountPaid = ref(0)
+
+        /** Indica se o formulário está sendo submetido (evita duplo envio) */
+        const isSubmitting = ref(false)
+
+        /** Lista de contas bancárias disponíveis para débito */
+        const accounts = computed(() => store.data.accounts)
+
+        /**
+         * Período de faturamento corrente do cartão selecionado.
+         * @returns {{ start: Date, end: Date } | null}
+         */
+        const invoicePeriod = computed(() => {
+            if (!props.card) return null
+            return CalculationService.getCardInvoicePeriod(props.card, new Date())
+        })
+
+        /**
+         * Total calculado da fatura do período corrente.
+         * @returns {number}
+         */
+        const invoiceTotal = computed(() => {
+            if (!props.card || !invoicePeriod.value) return 0
+            return CalculationService.getCardInvoiceTotal(
+                props.card.id,
+                invoicePeriod.value,
+                store.data.transactions
+            )
+        })
+
+        /**
+         * Diferença entre o valor pago e o total da fatura.
+         * Positivo: pagou a mais. Negativo: pagou a menos.
+         * @returns {number}
+         */
+        const amountDiff = computed(() => amountPaid.value - invoiceTotal.value)
+
+        /**
+         * Indica se há divergência significativa (> R$ 0,01) entre valor pago e total da fatura.
+         * Req 10.6: exibir aviso quando valor pago difere do total da fatura.
+         * @returns {boolean}
+         */
+        const hasDivergence = computed(() => Math.abs(amountDiff.value) > 0.01)
+
+        /**
+         * Formata o período de faturamento para exibição: "DD/MM/AAAA – DD/MM/AAAA".
+         * @returns {string}
+         */
+        const periodLabel = computed(() => {
+            if (!invoicePeriod.value) return ''
+            const pad = n => String(n).padStart(2, '0')
+            const fmt = d => `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`
+            return `${fmt(invoicePeriod.value.start)} – ${fmt(invoicePeriod.value.end)}`
+        })
+
+        /**
+         * Reinicia o formulário com os valores padrão para o cartão atual.
+         * Pré-seleciona a primeira conta bancária disponível.
+         */
+        function resetForm() {
+            amountPaid.value = invoiceTotal.value
+            debitAccountId.value = accounts.value.length > 0 ? accounts.value[0].id : ''
+            isSubmitting.value = false
+        }
+
+        /**
+         * Abre o modal e inicializa o formulário.
+         * Chamado pelo watch em props.card.
+         */
+        function open() {
+            resetForm()
+            bsModal?.show()
+        }
+
+        /**
+         * Fecha o modal e emite 'close' para o pai limpar o estado de edição.
+         */
+        function close() {
+            bsModal?.hide()
+            emit('close')
+        }
+
+        /**
+         * Confirma o pagamento da fatura:
+         * - Chama payCardInvoice para efetivar transações e registrar despesa.
+         * - Fecha o modal após sucesso.
+         *
+         * Req 10.5: delega a lógica de negócio para payCardInvoice().
+         */
+        async function onConfirm() {
+            if (isSubmitting.value) return
+            if (!props.card || !invoicePeriod.value) return
+            if (!debitAccountId.value) {
+                NotificationService.error('Selecione uma conta bancária para débito.')
+                return
+            }
+            if (!amountPaid.value || amountPaid.value <= 0) {
+                NotificationService.error('Informe um valor de pagamento válido.')
+                return
+            }
+
+            isSubmitting.value = true
+            try {
+                payCardInvoice(props.card.id, invoicePeriod.value, debitAccountId.value, amountPaid.value)
+                close()
+            } finally {
+                isSubmitting.value = false
+            }
+        }
+
+        // Inicializa o modal Bootstrap 5 após montagem
+        onMounted(() => {
+            if (modalEl.value) {
+                bsModal = new bootstrap.Modal(modalEl.value, { backdrop: 'static' })
+                // Emite 'close' quando o Bootstrap esconde o modal (ex.: tecla Esc)
+                modalEl.value.addEventListener('hidden.bs.modal', () => {
+                    emit('close')
+                })
+            }
+        })
+
+        onUnmounted(() => {
+            if (bsModal) {
+                bsModal.dispose()
+                bsModal = null
+            }
+        })
+
+        // Abre/fecha o modal reativamente quando props.card muda
+        watch(
+            () => props.card,
+            (newCard) => {
+                if (newCard) {
+                    open()
+                } else {
+                    bsModal?.hide()
+                }
+            }
+        )
+
+        // Quando invoiceTotal muda (ex.: após atualização de transações), sincroniza amountPaid
+        // somente se o usuário ainda não editou o valor (permanece igual ao total anterior)
+        watch(invoiceTotal, (newTotal) => {
+            amountPaid.value = newTotal
+        })
+
+        return {
+            modalEl,
+            accounts,
+            debitAccountId,
+            amountPaid,
+            isSubmitting,
+            invoiceTotal,
+            amountDiff,
+            hasDivergence,
+            periodLabel,
+            formatCurrency,
+            close,
+            onConfirm,
+        }
+    },
+
+    template: `
+        <div
+            ref="modalEl"
+            class="modal fade"
+            tabindex="-1"
+            role="dialog"
+            aria-labelledby="invoicePaymentModalTitle"
+            aria-modal="true"
+        >
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content">
+
+                    <!-- Cabeçalho -->
+                    <div class="modal-header bg-primary text-white">
+                        <h5
+                            id="invoicePaymentModalTitle"
+                            class="modal-title d-flex align-items-center gap-2"
+                        >
+                            <i class="bi bi-cash-coin" aria-hidden="true"></i>
+                            Pagar Fatura
+                            <span v-if="card" class="fw-normal opacity-75">— {{ card.nome }}</span>
+                        </h5>
+                        <button
+                            type="button"
+                            class="btn-close btn-close-white"
+                            aria-label="Fechar"
+                            :disabled="isSubmitting"
+                            @click="close"
+                        ></button>
+                    </div>
+
+                    <!-- Corpo -->
+                    <div class="modal-body">
+
+                        <!-- Resumo da fatura -->
+                        <div class="card bg-light border-0 mb-4">
+                            <div class="card-body py-3">
+                                <div class="d-flex align-items-center justify-content-between mb-2">
+                                    <span class="text-muted small d-flex align-items-center gap-1">
+                                        <i class="bi bi-calendar-range" aria-hidden="true"></i>
+                                        Período
+                                    </span>
+                                    <span class="small fw-semibold">{{ periodLabel }}</span>
+                                </div>
+                                <div class="d-flex align-items-center justify-content-between">
+                                    <span class="text-muted small d-flex align-items-center gap-1">
+                                        <i class="bi bi-receipt" aria-hidden="true"></i>
+                                        Total da fatura
+                                    </span>
+                                    <span
+                                        class="fw-bold fs-5 text-danger"
+                                        :aria-label="'Total da fatura: ' + formatCurrency(invoiceTotal)"
+                                    >
+                                        {{ formatCurrency(invoiceTotal) }}
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <form
+                            id="invoice-payment-form"
+                            novalidate
+                            @submit.prevent="onConfirm"
+                        >
+                            <!-- Conta bancária de débito -->
+                            <div class="mb-3">
+                                <label for="invoiceDebitAccount" class="form-label">
+                                    Conta bancária de débito
+                                    <span class="text-danger ms-1" aria-hidden="true">*</span>
+                                </label>
+                                <select
+                                    id="invoiceDebitAccount"
+                                    v-model="debitAccountId"
+                                    class="form-select"
+                                    required
+                                    aria-required="true"
+                                >
+                                    <option value="" disabled>Selecione uma conta</option>
+                                    <option
+                                        v-for="account in accounts"
+                                        :key="account.id"
+                                        :value="account.id"
+                                    >
+                                        {{ account.nome }}
+                                        <template v-if="account.instituicao"> — {{ account.instituicao }}</template>
+                                    </option>
+                                </select>
+                                <div
+                                    v-if="accounts.length === 0"
+                                    class="form-text text-warning"
+                                >
+                                    <i class="bi bi-exclamation-triangle-fill" aria-hidden="true"></i>
+                                    Nenhuma conta bancária cadastrada.
+                                    <a href="#accounts" @click.prevent="$emit('close'); $router && $router.push('accounts')">Cadastre uma conta</a> antes de pagar a fatura.
+                                </div>
+                            </div>
+
+                            <!-- Valor pago -->
+                            <currency-input
+                                id="invoiceAmountPaid"
+                                v-model="amountPaid"
+                                label="Valor pago"
+                                :min="0.01"
+                                :max="9999999.99"
+                                :required="true"
+                            />
+
+                            <!-- Aviso de divergência — Req 10.6 -->
+                            <div
+                                v-if="hasDivergence"
+                                class="alert alert-warning d-flex align-items-start gap-2 mt-2"
+                                role="alert"
+                                aria-live="polite"
+                            >
+                                <i class="bi bi-exclamation-triangle-fill flex-shrink-0 mt-1" aria-hidden="true"></i>
+                                <div>
+                                    <strong>Atenção:</strong> o valor informado difere do total da fatura.
+                                    <br />
+                                    <span v-if="amountDiff > 0">
+                                        Você está pagando
+                                        <strong class="text-success">{{ formatCurrency(amountDiff) }} a mais</strong>
+                                        que o total da fatura.
+                                    </span>
+                                    <span v-else>
+                                        Você está pagando
+                                        <strong class="text-danger">{{ formatCurrency(Math.abs(amountDiff)) }} a menos</strong>
+                                        que o total da fatura.
+                                    </span>
+                                </div>
+                            </div>
+
+                        </form>
+                    </div>
+
+                    <!-- Rodapé -->
+                    <div class="modal-footer">
+                        <button
+                            type="button"
+                            class="btn btn-secondary"
+                            :disabled="isSubmitting"
+                            @click="close"
+                        >
+                            <i class="bi bi-x-lg me-1" aria-hidden="true"></i>
+                            Cancelar
+                        </button>
+                        <button
+                            type="submit"
+                            form="invoice-payment-form"
+                            class="btn btn-primary d-flex align-items-center gap-2"
+                            :disabled="isSubmitting || accounts.length === 0"
+                            :aria-busy="isSubmitting"
+                        >
+                            <span
+                                v-if="isSubmitting"
+                                class="spinner-border spinner-border-sm"
+                                role="status"
+                                aria-hidden="true"
+                            ></span>
+                            <i v-else class="bi bi-check-lg" aria-hidden="true"></i>
+                            {{ hasDivergence ? 'Confirmar mesmo assim' : 'Confirmar pagamento' }}
+                        </button>
+                    </div>
+
+                </div>
+            </div>
+        </div>
+    `,
+}
+
+/**
+ * CardsView — listagem de cartões de crédito com totais de fatura e limite disponível.
+ *
+ * Exibe para cada cartão:
+ *  - Nome, bandeira (ou "—"), limite de crédito
+ *  - Total da fatura do período corrente (pendentes + efetivadas)
+ *  - Limite disponível (limite − total da fatura corrente)
+ *  - Total de despesas pendentes do período corrente
+ *  - Botão "Pagar Fatura" por cartão
+ *
+ * Integra CardForm (modal) para criação e edição — adicionado na tarefa 8.2.
+ * Integra InvoicePaymentModal para pagamento de fatura — adicionado na tarefa 8.3.
+ *
+ * Req 3.9: listagem com nome, bandeira, limite, total da fatura e limite disponível.
+ * Req 10.10: exibir total de despesas pendentes e botão "Pagar Fatura" por cartão.
+ */
 const CardsView = {
+    components: { CardForm, InvoicePaymentModal },
+
+    setup() {
+        const cards = computed(() => store.data.cards)
+        const transactions = computed(() => store.data.transactions)
+
+        /** Ref para o componente CardForm — será conectado na tarefa 8.2 */
+        const cardFormRef = ref(null)
+
+        /** Cartão sendo editado; null quando o modal está em modo criação */
+        const editingCard = ref(null)
+
+        /** Cartão selecionado para pagamento de fatura; null = modal fechado */
+        const payingCard = ref(null)
+
+        /**
+         * Retorna o período de faturamento corrente de um cartão.
+         * @param {Object} card
+         * @returns {{ start: Date, end: Date }}
+         */
+        function getCurrentPeriod(card) {
+            return CalculationService.getCardInvoicePeriod(card, new Date())
+        }
+
+        /**
+         * Retorna o total da fatura do período corrente (pendentes + efetivadas).
+         * Req 3.9: total da fatura do período corrente.
+         * @param {Object} card
+         * @returns {number}
+         */
+        function getInvoiceTotal(card) {
+            const period = getCurrentPeriod(card)
+            return CalculationService.getCardInvoiceTotal(card.id, period, transactions.value)
+        }
+
+        /**
+         * Retorna o limite disponível do cartão no período corrente.
+         * Req 3.9: limite disponível = limite − total da fatura corrente.
+         * @param {Object} card
+         * @returns {number}
+         */
+        function getAvailableLimit(card) {
+            return CalculationService.getCardAvailableLimit(card, transactions.value)
+        }
+
+        /**
+         * Retorna o total de despesas PENDENTES do cartão no período corrente.
+         * Req 10.10: exibir total de despesas pendentes por cartão.
+         * @param {Object} card
+         * @returns {number}
+         */
+        function getPendingTotal(card) {
+            const period = getCurrentPeriod(card)
+            return transactions.value
+                .filter(t => {
+                    if (t.origemTipo !== 'cartao' || t.origemId !== card.id) return false
+                    if (t.tipo !== 'despesa' || t.status !== 'pendente') return false
+                    const txDate = new Date(t.data)
+                    const txDay = new Date(txDate.getFullYear(), txDate.getMonth(), txDate.getDate())
+                    const startDay = new Date(period.start.getFullYear(), period.start.getMonth(), period.start.getDate())
+                    const endDay = new Date(period.end.getFullYear(), period.end.getMonth(), period.end.getDate())
+                    return txDay >= startDay && txDay <= endDay
+                })
+                .reduce((sum, t) => sum + t.valor, 0)
+        }
+
+        /**
+         * Retorna a classe CSS para colorir o limite disponível:
+         * verde quando positivo, vermelho quando negativo, cinza quando zero.
+         * @param {number} value
+         * @returns {string}
+         */
+        function limitColorClass(value) {
+            if (value > 0) return 'text-success'
+            if (value < 0) return 'text-danger'
+            return 'text-secondary'
+        }
+
+        /**
+         * Formata o período de faturamento para exibição: "DD/MM/AAAA – DD/MM/AAAA".
+         * @param {{ start: Date, end: Date }} period
+         * @returns {string}
+         */
+        function formatPeriodLabel(period) {
+            function pad(n) { return String(n).padStart(2, '0') }
+            function fmt(d) {
+                return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`
+            }
+            return `${fmt(period.start)} – ${fmt(period.end)}`
+        }
+
+        /**
+         * Abre o CardForm em modo criação.
+         * Req 3.1–3.3: criar novo cartão via formulário (implementado na tarefa 8.2).
+         */
+        function onNewCard() {
+            editingCard.value = null
+            cardFormRef.value?.open()
+        }
+
+        /**
+         * Abre o CardForm em modo edição com o cartão selecionado.
+         * Req 3.7: editar cartão e recalcular totais.
+         * @param {Object} card — Cartão a ser editado.
+         */
+        function onEditCard(card) {
+            editingCard.value = card
+            cardFormRef.value?.open()
+        }
+
+        /**
+         * Limpa o estado de edição quando o modal é fechado.
+         */
+        function onFormClose() {
+            editingCard.value = null
+        }
+
+        /**
+         * Abre o InvoicePaymentModal para o cartão selecionado.
+         * Req 10.10: botão "Pagar Fatura" por cartão.
+         * @param {Object} card
+         */
+        function onPayInvoice(card) {
+            payingCard.value = card
+        }
+
+        /**
+         * Fecha o InvoicePaymentModal e limpa o cartão selecionado.
+         */
+        function onPaymentClose() {
+            payingCard.value = null
+        }
+
+        /**
+         * Exibe confirmação e exclui o cartão com todas as transações associadas.
+         * Req 3.8: confirmação antes de excluir + remoção em cascata.
+         * Req 9.5: remoção em cascata + recálculo reativo de orçamentos.
+         * @param {Object} card — Cartão a ser excluído.
+         */
+        async function onDeleteCard(card) {
+            const confirmed = await NotificationService.confirm(
+                `Tem certeza que deseja excluir o cartão "${card.nome}"? ` +
+                `Todas as transações associadas a este cartão também serão removidas permanentemente. ` +
+                `Esta ação não pode ser desfeita.`,
+                'Excluir Cartão'
+            )
+            if (!confirmed) return
+
+            // Remove todas as transações vinculadas ao cartão (remoção em cascata)
+            store.data.transactions = store.data.transactions.filter(
+                t => !(t.origemTipo === 'cartao' && t.origemId === card.id)
+            )
+
+            // Remove o cartão do store
+            store.data.cards = store.data.cards.filter(c => c.id !== card.id)
+
+            scheduleAutoSave()
+            NotificationService.success(`Cartão "${card.nome}" e suas transações foram removidos com sucesso.`)
+        }
+
+        return {
+            cards,
+            cardFormRef,
+            editingCard,
+            payingCard,
+            getCurrentPeriod,
+            getInvoiceTotal,
+            getAvailableLimit,
+            getPendingTotal,
+            limitColorClass,
+            formatPeriodLabel,
+            formatCurrency,
+            onNewCard,
+            onEditCard,
+            onFormClose,
+            onPayInvoice,
+            onPaymentClose,
+            onDeleteCard,
+        }
+    },
+
     template: `
         <div class="container py-4">
-            <div class="row">
-                <div class="col-12">
-                    <h2 class="mb-3">Cartões de Crédito</h2>
-                    <p class="text-muted">Em construção…</p>
+
+            <!-- Cabeçalho da página -->
+            <div class="d-flex align-items-center justify-content-between mb-4 flex-wrap gap-2">
+                <div>
+                    <h2 class="mb-0 fw-bold d-flex align-items-center gap-2">
+                        <i class="bi bi-credit-card text-primary" aria-hidden="true"></i>
+                        Cartões de Crédito
+                    </h2>
+                    <p class="text-muted small mb-0 mt-1">
+                        {{ cards.length }} {{ cards.length === 1 ? 'cartão cadastrado' : 'cartões cadastrados' }}
+                    </p>
+                </div>
+                <button
+                    class="btn btn-primary d-flex align-items-center gap-2"
+                    @click="onNewCard"
+                    aria-label="Adicionar novo cartão de crédito"
+                >
+                    <i class="bi bi-plus-circle" aria-hidden="true"></i>
+                    Novo Cartão
+                </button>
+            </div>
+
+            <!-- Estado vazio -->
+            <div
+                v-if="cards.length === 0"
+                class="text-center py-5 bg-white rounded-3 border shadow-sm"
+                role="status"
+                aria-label="Nenhum cartão cadastrado"
+            >
+                <i class="bi bi-credit-card-2-front display-3 text-muted mb-3 d-block" aria-hidden="true"></i>
+                <h5 class="fw-semibold text-dark mb-2">Nenhum cartão cadastrado</h5>
+                <p class="text-muted mb-4 px-3">
+                    Adicione seus cartões de crédito para acompanhar faturas e limites disponíveis.
+                </p>
+                <button
+                    class="btn btn-primary d-inline-flex align-items-center gap-2"
+                    @click="onNewCard"
+                >
+                    <i class="bi bi-plus-circle" aria-hidden="true"></i>
+                    Adicionar primeiro cartão
+                </button>
+            </div>
+
+            <!-- Lista de cartões -->
+            <div v-else class="row g-3" role="list" aria-label="Lista de cartões de crédito">
+                <div
+                    v-for="card in cards"
+                    :key="card.id"
+                    class="col-12 col-md-6 col-xl-4"
+                    role="listitem"
+                >
+                    <article class="card h-100 shadow-sm border-0">
+                        <div class="card-body d-flex flex-column gap-3">
+
+                            <!-- Cabeçalho: nome + bandeira + ações -->
+                            <div class="d-flex align-items-start justify-content-between gap-2">
+                                <div class="flex-grow-1 min-width-0">
+                                    <h5 class="card-title mb-1 fw-semibold text-truncate d-flex align-items-center gap-2" :title="card.nome">
+                                        <i class="bi bi-credit-card text-primary flex-shrink-0" aria-hidden="true"></i>
+                                        {{ card.nome }}
+                                    </h5>
+                                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                                        <!-- Bandeira -->
+                                        <span class="badge bg-secondary rounded-pill">
+                                            {{ card.bandeira || '—' }}
+                                        </span>
+                                        <!-- Fechamento -->
+                                        <span class="text-muted small d-flex align-items-center gap-1">
+                                            <i class="bi bi-calendar-event" aria-hidden="true"></i>
+                                            Fecha dia {{ card.diaFechamento }}
+                                        </span>
+                                    </div>
+                                </div>
+
+                                <!-- Botões de ação -->
+                                <div class="d-flex gap-1 flex-shrink-0">
+                                    <button
+                                        class="btn btn-sm btn-outline-secondary"
+                                        :aria-label="'Editar cartão ' + card.nome"
+                                        :title="'Editar ' + card.nome"
+                                        @click="onEditCard(card)"
+                                    >
+                                        <i class="bi bi-pencil" aria-hidden="true"></i>
+                                    </button>
+                                    <button
+                                        class="btn btn-sm btn-outline-danger"
+                                        :aria-label="'Excluir cartão ' + card.nome"
+                                        :title="'Excluir ' + card.nome"
+                                        @click="onDeleteCard(card)"
+                                    >
+                                        <i class="bi bi-trash" aria-hidden="true"></i>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Divisor -->
+                            <hr class="my-0" />
+
+                            <!-- Informações financeiras -->
+                            <div class="d-flex flex-column gap-2">
+
+                                <!-- Limite total -->
+                                <div class="d-flex align-items-center justify-content-between">
+                                    <div class="d-flex align-items-center gap-2 text-muted small">
+                                        <i class="bi bi-wallet2" aria-hidden="true"></i>
+                                        <span>Limite</span>
+                                    </div>
+                                    <span
+                                        class="fw-semibold"
+                                        :aria-label="'Limite total: ' + formatCurrency(card.limite)"
+                                    >
+                                        {{ formatCurrency(card.limite) }}
+                                    </span>
+                                </div>
+
+                                <!-- Período de faturamento corrente -->
+                                <div class="d-flex align-items-center justify-content-between">
+                                    <div class="d-flex align-items-center gap-2 text-muted small">
+                                        <i class="bi bi-calendar-range" aria-hidden="true"></i>
+                                        <span>Período atual</span>
+                                    </div>
+                                    <span
+                                        class="small text-muted"
+                                        :aria-label="'Período de faturamento: ' + formatPeriodLabel(getCurrentPeriod(card))"
+                                    >
+                                        {{ formatPeriodLabel(getCurrentPeriod(card)) }}
+                                    </span>
+                                </div>
+
+                                <!-- Total da fatura do período corrente -->
+                                <div class="d-flex align-items-center justify-content-between">
+                                    <div class="d-flex align-items-center gap-2 text-muted small">
+                                        <i class="bi bi-receipt" aria-hidden="true"></i>
+                                        <span>Total da fatura</span>
+                                    </div>
+                                    <span
+                                        class="fw-bold"
+                                        :class="getInvoiceTotal(card) > 0 ? 'text-danger' : 'text-secondary'"
+                                        :aria-label="'Total da fatura: ' + formatCurrency(getInvoiceTotal(card))"
+                                    >
+                                        {{ formatCurrency(getInvoiceTotal(card)) }}
+                                    </span>
+                                </div>
+
+                                <!-- Despesas pendentes -->
+                                <div class="d-flex align-items-center justify-content-between">
+                                    <div class="d-flex align-items-center gap-2 text-muted small">
+                                        <i class="bi bi-hourglass-split text-warning" aria-hidden="true"></i>
+                                        <span>Pendentes</span>
+                                    </div>
+                                    <span
+                                        class="fw-semibold"
+                                        :class="getPendingTotal(card) > 0 ? 'text-warning' : 'text-secondary'"
+                                        :aria-label="'Total de despesas pendentes: ' + formatCurrency(getPendingTotal(card))"
+                                    >
+                                        {{ formatCurrency(getPendingTotal(card)) }}
+                                    </span>
+                                </div>
+
+                                <!-- Limite disponível -->
+                                <div class="d-flex align-items-center justify-content-between">
+                                    <div class="d-flex align-items-center gap-2 text-muted small">
+                                        <i class="bi bi-check-circle-fill text-success" aria-hidden="true"></i>
+                                        <span>Disponível</span>
+                                    </div>
+                                    <span
+                                        class="fw-bold fs-6"
+                                        :class="limitColorClass(getAvailableLimit(card))"
+                                        :aria-label="'Limite disponível: ' + formatCurrency(getAvailableLimit(card))"
+                                    >
+                                        {{ formatCurrency(getAvailableLimit(card)) }}
+                                    </span>
+                                </div>
+
+                            </div>
+
+                            <!-- Divisor -->
+                            <hr class="my-0" />
+
+                            <!-- Botão Pagar Fatura -->
+                            <!-- Req 10.10: botão de ação para registrar pagamento da fatura -->
+                            <div class="d-grid">
+                                <button
+                                    class="btn btn-outline-primary d-flex align-items-center justify-content-center gap-2"
+                                    :disabled="getInvoiceTotal(card) === 0"
+                                    :aria-label="'Pagar fatura do cartão ' + card.nome"
+                                    :title="getInvoiceTotal(card) === 0 ? 'Nenhuma despesa na fatura atual' : 'Registrar pagamento da fatura'"
+                                    @click="onPayInvoice(card)"
+                                >
+                                    <i class="bi bi-cash-coin" aria-hidden="true"></i>
+                                    Pagar Fatura
+                                    <span
+                                        v-if="getInvoiceTotal(card) > 0"
+                                        class="badge bg-primary ms-1"
+                                    >
+                                        {{ formatCurrency(getInvoiceTotal(card)) }}
+                                    </span>
+                                </button>
+                            </div>
+
+                        </div>
+                    </article>
                 </div>
             </div>
+
+            <!--
+                InvoicePaymentModal — Req 10.5, 10.6
+                Abre reativamente quando payingCard é não-nulo.
+            -->
+            <invoice-payment-modal
+                :card="payingCard"
+                @close="onPaymentClose"
+            />
+
+            <!-- CardForm modal — Req 3.1–3.4, 3.7, 9.4 -->
+            <card-form
+                ref="cardFormRef"
+                :editing-card="editingCard"
+                @close="onFormClose"
+            />
+
         </div>
     `,
 }
+/**
+ * TransactionsView — listagem de transações com filtros e resumo financeiro.
+ *
+ * Funcionalidades:
+ *  - Painel de filtros: período (mês/ano), tipo, categoria, origem e status.
+ *  - Barra de resumo: total receitas, total despesas e saldo líquido do conjunto filtrado.
+ *  - Lista ordenada por data decrescente com distinção visual entre pendente e efetivada.
+ *
+ * Req 5.8: filtros por período, tipo, categoria, origem e status.
+ * Req 5.9: totais de receitas, despesas e saldo líquido (pendentes + efetivadas).
+ * Req 5.10: distinção visual entre transações pendentes e efetivadas.
+ */
 const TransactionsView = {
+    setup() {
+        const now = new Date()
+
+        // -------------------------------------------------------
+        // Estado dos filtros (Req 5.8)
+        // -------------------------------------------------------
+
+        /** Mês selecionado (1–12); padrão: mês corrente */
+        const filterMonth = ref(now.getMonth() + 1)
+
+        /** Ano selecionado; padrão: ano corrente */
+        const filterYear = ref(now.getFullYear())
+
+        /** Tipo selecionado: '' = todos, 'receita' ou 'despesa' */
+        const filterTipo = ref('')
+
+        /** ID de categoria selecionado; '' = todas */
+        const filterCategoria = ref('')
+
+        /** Origem composta: '' = todas, ou 'conta:ID' / 'cartao:ID' */
+        const filterOrigem = ref('')
+
+        /** Status selecionado: '' = todos, 'pendente' ou 'efetivada' */
+        const filterStatus = ref('')
+
+        // -------------------------------------------------------
+        // Dados computados do store
+        // -------------------------------------------------------
+
+        /** Todas as categorias: padrão + personalizadas */
+        const todasCategorias = computed(() =>
+            [...CATEGORIAS_PADRAO, ...store.data.categories]
+        )
+
+        /**
+         * Categorias filtradas pelo tipo selecionado.
+         * Se tipo for '' exibe todas as categorias.
+         */
+        const categoriasFiltradas = computed(() => {
+            if (!filterTipo.value) return todasCategorias.value
+            return todasCategorias.value.filter(c => c.tipo === filterTipo.value)
+        })
+
+        /**
+         * Lista de origens para o select: contas e cartões unificados.
+         * Cada item: { key: 'conta:ID' | 'cartao:ID', label: string }
+         */
+        const origens = computed(() => {
+            const contas = store.data.accounts.map(a => ({
+                key: `conta:${a.id}`,
+                label: a.nome,
+                tipo: 'conta',
+            }))
+            const cartoes = store.data.cards.map(c => ({
+                key: `cartao:${c.id}`,
+                label: c.nome,
+                tipo: 'cartao',
+            }))
+            return [...contas, ...cartoes]
+        })
+
+        /** Array de anos disponíveis no selector (5 anos atrás até 2 anos à frente) */
+        const anosDisponiveis = computed(() => {
+            const anos = []
+            for (let y = now.getFullYear() - 5; y <= now.getFullYear() + 2; y++) {
+                anos.push(y)
+            }
+            return anos
+        })
+
+        // -------------------------------------------------------
+        // Lógica de filtragem (Req 5.8)
+        // -------------------------------------------------------
+
+        /**
+         * Transações filtradas e ordenadas por data decrescente (mais recente primeiro).
+         * Aplica: período, tipo, categoria, origem e status.
+         */
+        const transacoesFiltradas = computed(() => {
+            // 1. Filtrar pelo período (mês/ano) usando CalculationService
+            let resultado = CalculationService.getTransactionsByPeriod(
+                store.data.transactions,
+                filterMonth.value,
+                filterYear.value
+            )
+
+            // 2. Filtrar por tipo
+            if (filterTipo.value) {
+                resultado = resultado.filter(t => t.tipo === filterTipo.value)
+            }
+
+            // 3. Filtrar por categoria
+            if (filterCategoria.value) {
+                resultado = resultado.filter(t => t.categoriaId === filterCategoria.value)
+            }
+
+            // 4. Filtrar por origem
+            if (filterOrigem.value) {
+                const [origemTipo, origemId] = filterOrigem.value.split(':')
+                resultado = resultado.filter(
+                    t => t.origemTipo === origemTipo && t.origemId === origemId
+                )
+            }
+
+            // 5. Filtrar por status
+            if (filterStatus.value) {
+                resultado = resultado.filter(t => t.status === filterStatus.value)
+            }
+
+            // 6. Ordenar por data decrescente (mais recente primeiro)
+            return [...resultado].sort((a, b) => b.data.localeCompare(a.data))
+        })
+
+        // -------------------------------------------------------
+        // Resumo financeiro (Req 5.9)
+        // -------------------------------------------------------
+
+        /**
+         * Totais calculados sobre o conjunto filtrado (pendentes + efetivadas).
+         * Req 5.9: inclui ambos os status.
+         */
+        const totais = computed(() => {
+            const txs = transacoesFiltradas.value
+            const totalReceitas = txs
+                .filter(t => t.tipo === 'receita')
+                .reduce((sum, t) => sum + t.valor, 0)
+            const totalDespesas = txs
+                .filter(t => t.tipo === 'despesa')
+                .reduce((sum, t) => sum + t.valor, 0)
+            return {
+                receitas: totalReceitas,
+                despesas: totalDespesas,
+                saldo: totalReceitas - totalDespesas,
+            }
+        })
+
+        // -------------------------------------------------------
+        // Resolução de nomes (categorias e origens)
+        // -------------------------------------------------------
+
+        /**
+         * Retorna o nome de uma categoria pelo seu ID.
+         * Busca primeiro nas padrão, depois nas personalizadas.
+         *
+         * @param {string} categoriaId
+         * @returns {string}
+         */
+        function getNomeCategoria(categoriaId) {
+            const cat = todasCategorias.value.find(c => c.id === categoriaId)
+            return cat ? cat.nome : '—'
+        }
+
+        /**
+         * Retorna o nome da origem (conta ou cartão) de uma transação.
+         *
+         * @param {{ origemTipo: string, origemId: string }} transacao
+         * @returns {string}
+         */
+        function getNomeOrigem(transacao) {
+            if (transacao.origemTipo === 'conta') {
+                const conta = store.data.accounts.find(a => a.id === transacao.origemId)
+                return conta ? conta.nome : '—'
+            }
+            if (transacao.origemTipo === 'cartao') {
+                const cartao = store.data.cards.find(c => c.id === transacao.origemId)
+                return cartao ? cartao.nome : '—'
+            }
+            return '—'
+        }
+
+        // -------------------------------------------------------
+        // Ações dos filtros
+        // -------------------------------------------------------
+
+        /**
+         * Reseta todos os filtros para os valores padrão.
+         * Mantém período no mês/ano corrente (padrão de Req 5.8).
+         */
+        function limparFiltros() {
+            filterMonth.value = now.getMonth() + 1
+            filterYear.value = now.getFullYear()
+            filterTipo.value = ''
+            filterCategoria.value = ''
+            filterOrigem.value = ''
+            filterStatus.value = ''
+        }
+
+        /**
+         * Quando o tipo muda, limpa a categoria se ela não pertence ao novo tipo.
+         * Evita filtros inconsistentes (ex.: categoria de receita com tipo despesa).
+         */
+        watch(filterTipo, (novoTipo) => {
+            if (!filterCategoria.value) return
+            const cat = todasCategorias.value.find(c => c.id === filterCategoria.value)
+            if (cat && novoTipo && cat.tipo !== novoTipo) {
+                filterCategoria.value = ''
+            }
+        })
+
+        // -------------------------------------------------------
+        // Helpers de apresentação
+        // -------------------------------------------------------
+
+        /** Nomes abreviados dos meses para o seletor */
+        const NOMES_MESES = [
+            'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+            'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
+        ]
+
+        // -------------------------------------------------------
+        // Integração com TransactionForm
+        // -------------------------------------------------------
+
+        /** Referência ao componente TransactionForm para chamar open() */
+        const transactionFormRef = ref(null)
+
+        /** Transação sendo editada; null quando o modal está em modo criação */
+        const editingTransaction = ref(null)
+
+        /** Abre o TransactionForm em modo criação */
+        function onNewTransaction() {
+            editingTransaction.value = null
+            transactionFormRef.value?.open()
+        }
+
+        /** Abre o TransactionForm em modo edição com a transação selecionada */
+        function onEditTransaction(transaction) {
+            editingTransaction.value = transaction
+            transactionFormRef.value?.open()
+        }
+
+        /** Limpa o estado de edição quando o modal é fechado */
+        function onFormClose() {
+            editingTransaction.value = null
+        }
+
+        /**
+         * Exibe confirmação e exclui a transação.
+         * Req 5.7: confirmação antes de excluir + recálculo da conta/fatura afetados.
+         *
+         * @param {Object} transaction — Transação a ser excluída.
+         */
+        async function onDeleteTransaction(transaction) {
+            const confirmed = await NotificationService.confirm(
+                `Tem certeza que deseja excluir a transação "${transaction.descricao}"? ` +
+                `Esta ação não pode ser desfeita.`,
+                'Excluir Transação'
+            )
+            if (!confirmed) return
+
+            store.data.transactions = store.data.transactions.filter(
+                t => t.id !== transaction.id
+            )
+
+            scheduleAutoSave()
+            NotificationService.success(`Transação "${transaction.descricao}" excluída com sucesso.`)
+        }
+
+        /**
+         * Alterna o status de uma transação de conta bancária entre "pendente" e "efetivada".
+         * Req 10.4: efetivar manualmente transação pendente de conta bancária.
+         * Req 10.9: reverter de "efetivada" para "pendente" com recálculo do saldo.
+         *
+         * O recálculo do saldo da conta associada ocorre automaticamente via
+         * CalculationService.getAccountBalance, que filtra por status.
+         *
+         * @param {Object} transaction — Transação a ser alternada.
+         */
+        function toggleTransactionStatus(transaction) {
+            if (transaction.origemTipo !== 'conta') return
+
+            const novoStatus = transaction.status === 'pendente' ? 'efetivada' : 'pendente'
+            transaction.status = novoStatus
+            transaction.atualizadoEm = new Date().toISOString()
+
+            scheduleAutoSave()
+
+            const mensagem = novoStatus === 'efetivada'
+                ? `Transação "${transaction.descricao}" efetivada com sucesso.`
+                : `Transação "${transaction.descricao}" revertida para pendente.`
+            NotificationService.success(mensagem)
+        }
+
+        return {
+            // filtros
+            filterMonth,
+            filterYear,
+            filterTipo,
+            filterCategoria,
+            filterOrigem,
+            filterStatus,
+            // dados
+            categoriasFiltradas,
+            origens,
+            anosDisponiveis,
+            transacoesFiltradas,
+            totais,
+            NOMES_MESES,
+            // helpers
+            getNomeCategoria,
+            getNomeOrigem,
+            limparFiltros,
+            formatCurrency,
+            formatDate,
+            // form
+            transactionFormRef,
+            editingTransaction,
+            onNewTransaction,
+            onEditTransaction,
+            onDeleteTransaction,
+            toggleTransactionStatus,
+            onFormClose,
+        }
+    },
+
     template: `
         <div class="container py-4">
-            <div class="row">
-                <div class="col-12">
-                    <h2 class="mb-3">Transações</h2>
-                    <p class="text-muted">Em construção…</p>
+
+            <!-- ================================================
+                 Cabeçalho
+                 ================================================ -->
+            <div class="d-flex align-items-center justify-content-between mb-4 flex-wrap gap-2">
+                <div>
+                    <h2 class="mb-0 fw-bold d-flex align-items-center gap-2">
+                        <i class="bi bi-arrow-left-right text-primary" aria-hidden="true"></i>
+                        Transações
+                    </h2>
+                    <p class="text-muted small mb-0 mt-1">
+                        {{ transacoesFiltradas.length }}
+                        {{ transacoesFiltradas.length === 1 ? 'transação encontrada' : 'transações encontradas' }}
+                    </p>
+                </div>
+                <button
+                    class="btn btn-primary d-flex align-items-center gap-2"
+                    @click="onNewTransaction"
+                    aria-label="Adicionar nova transação"
+                >
+                    <i class="bi bi-plus-circle" aria-hidden="true"></i>
+                    Nova Transação
+                </button>
+            </div>
+
+            <!-- ================================================
+                 Painel de filtros (Req 5.8)
+                 ================================================ -->
+            <section
+                class="card border-0 shadow-sm mb-4"
+                aria-label="Filtros de transações"
+            >
+                <div class="card-body">
+                    <div class="d-flex align-items-center justify-content-between mb-3">
+                        <h6 class="card-title mb-0 d-flex align-items-center gap-2 fw-semibold">
+                            <i class="bi bi-funnel text-primary" aria-hidden="true"></i>
+                            Filtros
+                        </h6>
+                        <button
+                            type="button"
+                            class="btn btn-sm btn-outline-secondary d-flex align-items-center gap-1"
+                            aria-label="Limpar todos os filtros"
+                            @click="limparFiltros"
+                        >
+                            <i class="bi bi-x-circle" aria-hidden="true"></i>
+                            Limpar filtros
+                        </button>
+                    </div>
+
+                    <div class="row g-3">
+
+                        <!-- Mês -->
+                        <div class="col-6 col-sm-4 col-md-2">
+                            <label for="filtroMes" class="form-label form-label-sm">Mês</label>
+                            <select
+                                id="filtroMes"
+                                v-model.number="filterMonth"
+                                class="form-select form-select-sm"
+                                aria-label="Filtrar por mês"
+                            >
+                                <option
+                                    v-for="(nome, idx) in NOMES_MESES"
+                                    :key="idx + 1"
+                                    :value="idx + 1"
+                                >
+                                    {{ nome }}
+                                </option>
+                            </select>
+                        </div>
+
+                        <!-- Ano -->
+                        <div class="col-6 col-sm-4 col-md-2">
+                            <label for="filtroAno" class="form-label form-label-sm">Ano</label>
+                            <select
+                                id="filtroAno"
+                                v-model.number="filterYear"
+                                class="form-select form-select-sm"
+                                aria-label="Filtrar por ano"
+                            >
+                                <option
+                                    v-for="ano in anosDisponiveis"
+                                    :key="ano"
+                                    :value="ano"
+                                >
+                                    {{ ano }}
+                                </option>
+                            </select>
+                        </div>
+
+                        <!-- Tipo -->
+                        <div class="col-12 col-sm-4 col-md-2">
+                            <label for="filtroTipo" class="form-label form-label-sm">Tipo</label>
+                            <select
+                                id="filtroTipo"
+                                v-model="filterTipo"
+                                class="form-select form-select-sm"
+                                aria-label="Filtrar por tipo de transação"
+                            >
+                                <option value="">Todos</option>
+                                <option value="receita">Receitas</option>
+                                <option value="despesa">Despesas</option>
+                            </select>
+                        </div>
+
+                        <!-- Categoria -->
+                        <div class="col-12 col-sm-6 col-md-2">
+                            <label for="filtroCategoria" class="form-label form-label-sm">Categoria</label>
+                            <select
+                                id="filtroCategoria"
+                                v-model="filterCategoria"
+                                class="form-select form-select-sm"
+                                aria-label="Filtrar por categoria"
+                            >
+                                <option value="">Todas</option>
+                                <option
+                                    v-for="cat in categoriasFiltradas"
+                                    :key="cat.id"
+                                    :value="cat.id"
+                                >
+                                    {{ cat.nome }}
+                                </option>
+                            </select>
+                        </div>
+
+                        <!-- Origem -->
+                        <div class="col-12 col-sm-6 col-md-2">
+                            <label for="filtroOrigem" class="form-label form-label-sm">Origem</label>
+                            <select
+                                id="filtroOrigem"
+                                v-model="filterOrigem"
+                                class="form-select form-select-sm"
+                                aria-label="Filtrar por origem (conta ou cartão)"
+                            >
+                                <option value="">Todas</option>
+                                <optgroup v-if="origens.filter(o => o.tipo === 'conta').length" label="Contas Bancárias">
+                                    <option
+                                        v-for="o in origens.filter(o => o.tipo === 'conta')"
+                                        :key="o.key"
+                                        :value="o.key"
+                                    >
+                                        {{ o.label }}
+                                    </option>
+                                </optgroup>
+                                <optgroup v-if="origens.filter(o => o.tipo === 'cartao').length" label="Cartões de Crédito">
+                                    <option
+                                        v-for="o in origens.filter(o => o.tipo === 'cartao')"
+                                        :key="o.key"
+                                        :value="o.key"
+                                    >
+                                        {{ o.label }}
+                                    </option>
+                                </optgroup>
+                            </select>
+                        </div>
+
+                        <!-- Status -->
+                        <div class="col-12 col-sm-6 col-md-2">
+                            <label for="filtroStatus" class="form-label form-label-sm">Status</label>
+                            <select
+                                id="filtroStatus"
+                                v-model="filterStatus"
+                                class="form-select form-select-sm"
+                                aria-label="Filtrar por status da transação"
+                            >
+                                <option value="">Todos</option>
+                                <option value="pendente">Pendente</option>
+                                <option value="efetivada">Efetivada</option>
+                            </select>
+                        </div>
+
+                    </div>
+                </div>
+            </section>
+
+            <!-- ================================================
+                 Barra de resumo — Req 5.9
+                 Inclui pendentes + efetivadas do conjunto filtrado
+                 ================================================ -->
+            <section
+                class="row g-3 mb-4"
+                aria-label="Resumo financeiro do período filtrado"
+            >
+                <!-- Total Receitas -->
+                <div class="col-12 col-md-4">
+                    <div class="card border-0 shadow-sm h-100">
+                        <div class="card-body d-flex align-items-center gap-3">
+                            <div
+                                class="rounded-circle bg-success bg-opacity-10 d-flex align-items-center justify-content-center flex-shrink-0"
+                                style="width:48px;height:48px"
+                                aria-hidden="true"
+                            >
+                                <i class="bi bi-arrow-up-circle-fill text-success fs-4"></i>
+                            </div>
+                            <div>
+                                <p class="text-muted small mb-1">Total Receitas</p>
+                                <p
+                                    class="fw-bold fs-5 mb-0 text-success"
+                                    :aria-label="'Total de receitas: ' + formatCurrency(totais.receitas)"
+                                >
+                                    {{ formatCurrency(totais.receitas) }}
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Total Despesas -->
+                <div class="col-12 col-md-4">
+                    <div class="card border-0 shadow-sm h-100">
+                        <div class="card-body d-flex align-items-center gap-3">
+                            <div
+                                class="rounded-circle bg-danger bg-opacity-10 d-flex align-items-center justify-content-center flex-shrink-0"
+                                style="width:48px;height:48px"
+                                aria-hidden="true"
+                            >
+                                <i class="bi bi-arrow-down-circle-fill text-danger fs-4"></i>
+                            </div>
+                            <div>
+                                <p class="text-muted small mb-1">Total Despesas</p>
+                                <p
+                                    class="fw-bold fs-5 mb-0 text-danger"
+                                    :aria-label="'Total de despesas: ' + formatCurrency(totais.despesas)"
+                                >
+                                    {{ formatCurrency(totais.despesas) }}
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Saldo Líquido -->
+                <div class="col-12 col-md-4">
+                    <div class="card border-0 shadow-sm h-100">
+                        <div class="card-body d-flex align-items-center gap-3">
+                            <div
+                                class="rounded-circle bg-opacity-10 d-flex align-items-center justify-content-center flex-shrink-0"
+                                :class="totais.saldo >= 0 ? 'bg-primary' : 'bg-danger'"
+                                style="width:48px;height:48px"
+                                aria-hidden="true"
+                            >
+                                <i
+                                    class="fs-4"
+                                    :class="totais.saldo >= 0 ? 'bi bi-wallet2 text-primary' : 'bi bi-wallet2 text-danger'"
+                                ></i>
+                            </div>
+                            <div>
+                                <p class="text-muted small mb-1">Saldo Líquido</p>
+                                <p
+                                    class="fw-bold fs-5 mb-0"
+                                    :class="totais.saldo >= 0 ? 'text-primary' : 'text-danger'"
+                                    :aria-label="'Saldo líquido: ' + formatCurrency(totais.saldo)"
+                                >
+                                    {{ formatCurrency(totais.saldo) }}
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ================================================
+                 Lista de transações (Req 5.10)
+                 ================================================ -->
+
+            <!-- Estado vazio -->
+            <div
+                v-if="transacoesFiltradas.length === 0"
+                class="text-center py-5 bg-white rounded-3 border shadow-sm"
+                role="status"
+                aria-label="Nenhuma transação encontrada"
+            >
+                <i class="bi bi-inbox display-3 text-muted mb-3 d-block" aria-hidden="true"></i>
+                <h5 class="fw-semibold text-dark mb-2">Nenhuma transação encontrada</h5>
+                <p class="text-muted mb-0 px-3">
+                    Nenhuma transação corresponde aos filtros aplicados para o período selecionado.
+                </p>
+            </div>
+
+            <!-- Tabela de transações -->
+            <div
+                v-else
+                class="card border-0 shadow-sm"
+                role="list"
+                aria-label="Lista de transações"
+            >
+                <!-- Cabeçalho da tabela (visível em telas médias+) -->
+                <div
+                    class="d-none d-md-flex align-items-center px-3 py-2 border-bottom bg-light text-muted small fw-semibold rounded-top"
+                    aria-hidden="true"
+                >
+                    <div style="width:90px" class="flex-shrink-0">Data</div>
+                    <div class="flex-grow-1 px-2">Descrição</div>
+                    <div style="width:130px" class="flex-shrink-0 px-2">Categoria</div>
+                    <div style="width:140px" class="flex-shrink-0 px-2">Origem</div>
+                    <div style="width:85px" class="flex-shrink-0 px-2 text-end">Valor</div>
+                    <div style="width:100px" class="flex-shrink-0 text-center">Status</div>
+                </div>
+
+                <!-- Linhas de transação -->
+                <article
+                    v-for="tx in transacoesFiltradas"
+                    :key="tx.id"
+                    role="listitem"
+                    class="d-flex flex-column flex-md-row align-items-md-center px-3 py-3 border-bottom gap-2"
+                    :class="tx.status === 'pendente' ? 'opacity-75' : ''"
+                    :aria-label="tx.descricao + ', ' + (tx.tipo === 'receita' ? 'receita' : 'despesa') + ', ' + formatCurrency(tx.valor) + ', ' + (tx.status === 'pendente' ? 'pendente' : 'efetivada')"
+                >
+
+                    <!-- Data -->
+                    <div
+                        class="flex-shrink-0 text-muted small"
+                        style="width:90px"
+                        :class="tx.status === 'pendente' ? 'fst-italic' : ''"
+                    >
+                        {{ formatDate(tx.data) }}
+                    </div>
+
+                    <!-- Descrição + tipo badge (mobile: linha principal) -->
+                    <div class="flex-grow-1 px-md-2 min-width-0">
+                        <div class="d-flex align-items-center gap-2 flex-wrap">
+                            <span
+                                class="text-truncate fw-semibold"
+                                :class="tx.status === 'pendente' ? 'text-muted fst-italic' : 'text-dark'"
+                                :title="tx.descricao"
+                                style="max-width:100%"
+                            >
+                                {{ tx.descricao }}
+                            </span>
+                            <!-- Badge tipo: Receita / Despesa -->
+                            <span
+                                class="badge rounded-pill flex-shrink-0"
+                                :class="tx.tipo === 'receita' ? 'bg-success' : 'bg-danger'"
+                            >
+                                {{ tx.tipo === 'receita' ? 'Receita' : 'Despesa' }}
+                            </span>
+                        </div>
+                    </div>
+
+                    <!-- Categoria -->
+                    <div
+                        class="flex-shrink-0 small text-muted d-flex align-items-center gap-1"
+                        style="width:130px"
+                    >
+                        <i class="bi bi-tag" aria-hidden="true"></i>
+                        <span class="text-truncate" :title="getNomeCategoria(tx.categoriaId)">
+                            {{ getNomeCategoria(tx.categoriaId) }}
+                        </span>
+                    </div>
+
+                    <!-- Origem: conta ou cartão -->
+                    <div
+                        class="flex-shrink-0 small text-muted d-flex align-items-center gap-1"
+                        style="width:140px"
+                    >
+                        <!-- Ícone diferenciado: banco para conta, cartão para cartão (Req 5.10) -->
+                        <i
+                            class="flex-shrink-0"
+                            :class="tx.origemTipo === 'conta' ? 'bi bi-bank' : 'bi bi-credit-card'"
+                            :aria-label="tx.origemTipo === 'conta' ? 'Conta bancária' : 'Cartão de crédito'"
+                        ></i>
+                        <span class="text-truncate" :title="getNomeOrigem(tx)">
+                            {{ getNomeOrigem(tx) }}
+                        </span>
+                    </div>
+
+                    <!-- Valor: verde para receita, vermelho para despesa -->
+                    <div
+                        class="flex-shrink-0 fw-semibold text-md-end"
+                        style="width:85px"
+                        :class="tx.tipo === 'receita' ? 'text-success' : 'text-danger'"
+                        :aria-label="formatCurrency(tx.valor)"
+                    >
+                        {{ tx.tipo === 'receita' ? '+' : '−' }}{{ formatCurrency(tx.valor) }}
+                    </div>
+
+                    <!-- Status com ícone — Req 5.10: distinção visual pendente vs efetivada -->
+                    <div
+                        class="flex-shrink-0 text-center d-flex align-items-center justify-content-md-center gap-1"
+                        style="width:100px"
+                    >
+                        <template v-if="tx.status === 'pendente'">
+                            <!--
+                                Pendente: ícone de relógio amarelo + texto em muted/itálico.
+                                Req 5.10: indicador visual para transações pendentes.
+                            -->
+                            <i
+                                class="bi bi-clock text-warning"
+                                aria-hidden="true"
+                                title="Pendente"
+                            ></i>
+                            <span class="small text-muted fst-italic">Pendente</span>
+                        </template>
+                        <template v-else>
+                            <!--
+                                Efetivada: ícone de check verde.
+                                Req 5.10: indicador visual para transações efetivadas.
+                            -->
+                            <i
+                                class="bi bi-check-circle-fill text-success"
+                                aria-hidden="true"
+                                title="Efetivada"
+                            ></i>
+                            <span class="small text-success">Efetivada</span>
+                        </template>
+                    </div>
+
+                    <!-- Ações da linha -->
+                    <div class="d-flex gap-1 flex-shrink-0 ms-md-2">
+                        <!-- Botão de efetivação/reversão — apenas para transações de conta bancária (Req 10.4, 10.9) -->
+                        <button
+                            v-if="tx.origemTipo === 'conta'"
+                            class="btn btn-sm"
+                            :class="tx.status === 'pendente' ? 'btn-outline-success' : 'btn-outline-warning'"
+                            :aria-label="tx.status === 'pendente' ? 'Efetivar transação ' + tx.descricao : 'Reverter transação ' + tx.descricao + ' para pendente'"
+                            :title="tx.status === 'pendente' ? 'Marcar como efetivada' : 'Reverter para pendente'"
+                            @click="toggleTransactionStatus(tx)"
+                        >
+                            <i
+                                :class="tx.status === 'pendente' ? 'bi bi-check-circle' : 'bi bi-arrow-counterclockwise'"
+                                aria-hidden="true"
+                            ></i>
+                        </button>
+                        <button
+                            class="btn btn-sm btn-outline-secondary"
+                            :aria-label="'Editar transação ' + tx.descricao"
+                            :title="'Editar ' + tx.descricao"
+                            @click="onEditTransaction(tx)"
+                        >
+                            <i class="bi bi-pencil" aria-hidden="true"></i>
+                        </button>
+                        <button
+                            class="btn btn-sm btn-outline-danger"
+                            :aria-label="'Excluir transação ' + tx.descricao"
+                            :title="'Excluir ' + tx.descricao"
+                            @click="onDeleteTransaction(tx)"
+                        >
+                            <i class="bi bi-trash" aria-hidden="true"></i>
+                        </button>
+                    </div>
+
+                </article>
+            </div>
+
+        </div>
+
+        <!-- Modal de criação/edição de transação -->
+        <transaction-form
+            ref="transactionFormRef"
+            :editing-transaction="editingTransaction"
+            @close="onFormClose"
+        />
+
+    `,
+}
+
+// ============================================================
+// TRANSACTION FORM — Modal de criação e edição de transações
+// ============================================================
+
+/**
+ * TransactionForm — modal Bootstrap 5 para criação e edição de Transações.
+ *
+ * Modos de operação:
+ *  - Criação: `editingTransaction` é null. Gera UUID, define criadoEm/atualizadoEm.
+ *  - Edição: `editingTransaction` contém a transação original. Preserva id e criadoEm.
+ *
+ * Props:
+ *   editingTransaction {Object|null} — transação sendo editada ou null para criação.
+ *
+ * Emits:
+ *   close — solicitação de fechar o modal.
+ *
+ * Req 5.1: campos obrigatórios com limites.
+ * Req 5.2: datas semanticamente inválidas.
+ * Req 5.3: salvar transação e atualizar saldo/fatura.
+ * Req 5.4: erros inline e bloqueio de salvamento.
+ * Req 5.5: aviso de limite excedido com confirm/cancel.
+ * Req 5.6: editar transação e recalcular origem anterior/nova.
+ * Req 9.4: UUID gerado na criação e preservado na edição.
+ * Req 10.1: status padrão "pendente" para conta bancária.
+ * Req 10.2: status sempre "pendente" e desabilitado para cartão de crédito.
+ */
+const TransactionForm = {
+    props: {
+        editingTransaction: {
+            type: Object,
+            default: null,
+        },
+    },
+
+    emits: ['close'],
+
+    setup(props, { emit }) {
+        const modalEl = ref(null)
+        let bsModal = null
+
+        // ---- Estado do formulário ----
+        const form = reactive({
+            descricao: '',
+            valor: null,
+            data: '',       // YYYY-MM-DD (formato interno do DateInput)
+            tipo: '',
+            categoriaId: '',
+            origemTipo: 'conta',  // 'conta' | 'cartao'
+            origemId: '',
+            status: 'pendente',
+        })
+
+        const errors = reactive({})
+        const isSubmitting = ref(false)
+        const isEditing = computed(() => props.editingTransaction !== null)
+
+        const modalTitle = computed(() =>
+            isEditing.value ? 'Editar Transação' : 'Nova Transação'
+        )
+
+        // ---- Dados derivados do store ----
+
+        /** Todas as categorias: padrão + personalizadas */
+        const todasCategorias = computed(() =>
+            [...CATEGORIAS_PADRAO, ...store.data.categories]
+        )
+
+        /**
+         * Categorias filtradas pelo tipo selecionado no formulário.
+         * Req 5.1: categoria filtrada por tipo.
+         */
+        const categoriasFiltradas = computed(() => {
+            if (!form.tipo) return todasCategorias.value
+            return todasCategorias.value.filter(c => c.tipo === form.tipo)
+        })
+
+        /**
+         * Indica se a origem selecionada é um cartão de crédito.
+         * Req 10.2: status sempre "pendente" e desabilitado para cartão.
+         */
+        const origemEhCartao = computed(() => form.origemTipo === 'cartao')
+
+        /**
+         * Accounts and cards available for the origin select.
+         */
+        const contas = computed(() => store.data.accounts)
+        const cartoes = computed(() => store.data.cards)
+
+        // ---- Lógica de negócio de campos dependentes ----
+
+        /**
+         * Quando o tipo muda, limpa a categoria se ela não pertence ao novo tipo.
+         */
+        watch(() => form.tipo, (novoTipo) => {
+            if (!form.categoriaId) return
+            const cat = todasCategorias.value.find(c => c.id === form.categoriaId)
+            if (cat && novoTipo && cat.tipo !== novoTipo) {
+                form.categoriaId = ''
+            }
+        })
+
+        /**
+         * Quando a origem muda para cartão, força status "pendente" e desabilita.
+         * Req 10.2: transações de cartão sempre pendentes.
+         */
+        watch(() => form.origemTipo, (novoTipo) => {
+            if (novoTipo === 'cartao') {
+                form.status = 'pendente'
+            }
+            // Limpa origemId se o novo tipo não tem registros
+            form.origemId = ''
+        })
+
+        // ---- Controle do modal ----
+
+        function resetForm() {
+            Object.keys(errors).forEach(k => delete errors[k])
+
+            if (props.editingTransaction) {
+                const tx = props.editingTransaction
+                form.descricao = tx.descricao ?? ''
+                form.valor = tx.valor ?? null
+                // data armazenada como YYYY-MM-DD; DateInput espera YYYY-MM-DD
+                form.data = tx.data ?? ''
+                form.tipo = tx.tipo ?? ''
+                form.categoriaId = tx.categoriaId ?? ''
+                form.origemTipo = tx.origemTipo ?? 'conta'
+                form.origemId = tx.origemId ?? ''
+                form.status = tx.status ?? 'pendente'
+            } else {
+                // Defaults para nova transação
+                const today = new Date()
+                form.descricao = ''
+                form.valor = null
+                form.data = today.toISOString().split('T')[0]
+                form.tipo = ''
+                form.categoriaId = ''
+                form.origemTipo = 'conta'
+                form.origemId = ''
+                form.status = 'pendente'
+            }
+        }
+
+        function open() {
+            resetForm()
+            bsModal?.show()
+        }
+
+        function close() {
+            bsModal?.hide()
+            emit('close')
+        }
+
+        /**
+         * Submete o formulário: valida, verifica limite do cartão (se despesa em cartão)
+         * e persiste a transação no store.
+         */
+        async function onSubmit() {
+            if (isSubmitting.value) return
+
+            Object.keys(errors).forEach(k => delete errors[k])
+
+            // Monta payload para validação (data em DD/MM/AAAA para ValidationService)
+            const dataFormatada = formatDate(form.data)
+
+            const payload = {
+                descricao: form.descricao?.trim() ?? '',
+                valor: form.valor,
+                data: dataFormatada,
+                tipo: form.tipo,
+                categoriaId: form.categoriaId,
+                origemTipo: form.origemTipo,
+                origemId: form.origemId,
+                status: form.origemTipo === 'cartao' ? 'pendente' : form.status,
+            }
+
+            // Validação via ValidationService (Req 5.4)
+            const validation = ValidationService.validateTransaction(payload)
+            if (!validation.valid) {
+                Object.assign(errors, validation.errors)
+                return
+            }
+
+            // Verifica limite excedido para despesa em cartão (Req 5.5)
+            if (payload.tipo === 'despesa' && payload.origemTipo === 'cartao') {
+                const card = store.data.cards.find(c => c.id === payload.origemId)
+                if (card) {
+                    const limiteDisponivel = CalculationService.getCardAvailableLimit(
+                        card,
+                        store.data.transactions
+                    )
+
+                    // Em modo edição, deduz o valor anterior da mesma transação para não contar duas vezes
+                    let limiteEfetivo = limiteDisponivel
+                    if (isEditing.value && props.editingTransaction.origemId === card.id) {
+                        limiteEfetivo = limiteDisponivel + (props.editingTransaction.valor ?? 0)
+                    }
+
+                    if (payload.valor > limiteEfetivo) {
+                        const excedido = payload.valor - limiteEfetivo
+                        const confirmed = await NotificationService.confirm(
+                            `Esta despesa ultrapassa o limite disponível do cartão em ${formatCurrency(excedido)}. ` +
+                            `Limite disponível: ${formatCurrency(limiteEfetivo)}. ` +
+                            `Deseja confirmar o lançamento assim mesmo?`,
+                            'Limite Excedido'
+                        )
+                        if (!confirmed) return
+                    }
+                }
+            }
+
+            isSubmitting.value = true
+            try {
+                const now = new Date().toISOString()
+                // data armazenada como YYYY-MM-DD no JSON
+                const dataISO = form.data  // já em YYYY-MM-DD (DateInput)
+
+                if (isEditing.value) {
+                    const index = store.data.transactions.findIndex(
+                        t => t.id === props.editingTransaction.id
+                    )
+                    if (index !== -1) {
+                        store.data.transactions[index] = {
+                            id: props.editingTransaction.id,
+                            criadoEm: props.editingTransaction.criadoEm,
+                            descricao: payload.descricao,
+                            valor: payload.valor,
+                            data: dataISO,
+                            tipo: payload.tipo,
+                            categoriaId: payload.categoriaId,
+                            origemTipo: payload.origemTipo,
+                            origemId: payload.origemId,
+                            status: payload.status,
+                            atualizadoEm: now,
+                        }
+                    }
+                    NotificationService.success(`Transação "${payload.descricao}" atualizada com sucesso.`)
+                } else {
+                    const newTx = {
+                        id: crypto.randomUUID(),
+                        descricao: payload.descricao,
+                        valor: payload.valor,
+                        data: dataISO,
+                        tipo: payload.tipo,
+                        categoriaId: payload.categoriaId,
+                        origemTipo: payload.origemTipo,
+                        origemId: payload.origemId,
+                        status: payload.status,
+                        criadoEm: now,
+                        atualizadoEm: now,
+                    }
+                    store.data.transactions.push(newTx)
+                    NotificationService.success(`Transação "${payload.descricao}" criada com sucesso.`)
+                }
+
+                scheduleAutoSave()
+                close()
+            } finally {
+                isSubmitting.value = false
+            }
+        }
+
+        onMounted(() => {
+            if (modalEl.value) {
+                bsModal = new bootstrap.Modal(modalEl.value, { backdrop: 'static' })
+                modalEl.value.addEventListener('hidden.bs.modal', () => {
+                    emit('close')
+                })
+            }
+        })
+
+        watch(
+            () => props.editingTransaction,
+            () => {
+                if (props.editingTransaction !== undefined) {
+                    resetForm()
+                }
+            }
+        )
+
+        return {
+            modalEl,
+            form,
+            errors,
+            isSubmitting,
+            isEditing,
+            modalTitle,
+            origemEhCartao,
+            categoriasFiltradas,
+            contas,
+            cartoes,
+            open,
+            close,
+            onSubmit,
+        }
+    },
+
+    template: `
+        <div
+            ref="modalEl"
+            class="modal fade"
+            tabindex="-1"
+            role="dialog"
+            :aria-labelledby="isEditing ? 'txFormTitleEdit' : 'txFormTitleNew'"
+            aria-modal="true"
+        >
+            <div class="modal-dialog modal-dialog-centered modal-lg">
+                <div class="modal-content">
+
+                    <!-- Cabeçalho -->
+                    <div class="modal-header">
+                        <h5
+                            class="modal-title d-flex align-items-center gap-2"
+                            :id="isEditing ? 'txFormTitleEdit' : 'txFormTitleNew'"
+                        >
+                            <i :class="isEditing ? 'bi bi-pencil-square' : 'bi bi-plus-circle'" aria-hidden="true"></i>
+                            {{ modalTitle }}
+                        </h5>
+                        <button
+                            type="button"
+                            class="btn-close"
+                            aria-label="Fechar"
+                            :disabled="isSubmitting"
+                            @click="close"
+                        ></button>
+                    </div>
+
+                    <!-- Corpo -->
+                    <div class="modal-body">
+                        <form id="transaction-form" novalidate @submit.prevent="onSubmit">
+
+                            <div class="row g-3">
+
+                                <!-- Descrição -->
+                                <div class="col-12">
+                                    <label for="txDescricao" class="form-label">
+                                        Descrição
+                                        <span class="text-danger ms-1" aria-hidden="true">*</span>
+                                    </label>
+                                    <input
+                                        id="txDescricao"
+                                        v-model="form.descricao"
+                                        type="text"
+                                        class="form-control"
+                                        :class="{ 'is-invalid': errors.descricao }"
+                                        maxlength="200"
+                                        placeholder="Ex.: Supermercado, Salário de Janeiro…"
+                                        required
+                                        autocomplete="off"
+                                        aria-required="true"
+                                        :aria-describedby="errors.descricao ? 'txDescricaoError' : undefined"
+                                        :aria-invalid="errors.descricao ? 'true' : undefined"
+                                    />
+                                    <div class="d-flex justify-content-between">
+                                        <div
+                                            v-if="errors.descricao"
+                                            id="txDescricaoError"
+                                            class="invalid-feedback d-block"
+                                            role="alert"
+                                        >
+                                            {{ errors.descricao }}
+                                        </div>
+                                        <small class="text-muted ms-auto">{{ (form.descricao || '').length }}/200</small>
+                                    </div>
+                                </div>
+
+                                <!-- Valor -->
+                                <div class="col-12 col-sm-6">
+                                    <currency-input
+                                        id="txValor"
+                                        v-model="form.valor"
+                                        label="Valor"
+                                        :min="0.01"
+                                        :max="9999999.99"
+                                        :required="true"
+                                        :aria-describedby="errors.valor ? 'txValorError' : undefined"
+                                        :aria-invalid="errors.valor ? 'true' : undefined"
+                                    />
+                                    <div
+                                        v-if="errors.valor"
+                                        id="txValorError"
+                                        class="text-danger small mt-n2 mb-1"
+                                        role="alert"
+                                    >
+                                        {{ errors.valor }}
+                                    </div>
+                                </div>
+
+                                <!-- Data -->
+                                <div class="col-12 col-sm-6">
+                                    <date-input
+                                        id="txData"
+                                        v-model="form.data"
+                                        label="Data"
+                                        :required="true"
+                                        :aria-describedby="errors.data ? 'txDataError' : undefined"
+                                        :aria-invalid="errors.data ? 'true' : undefined"
+                                    />
+                                    <div
+                                        v-if="errors.data"
+                                        id="txDataError"
+                                        class="text-danger small mt-n2 mb-1"
+                                        role="alert"
+                                    >
+                                        {{ errors.data }}
+                                    </div>
+                                </div>
+
+                                <!-- Tipo -->
+                                <div class="col-12 col-sm-6">
+                                    <label for="txTipo" class="form-label">
+                                        Tipo
+                                        <span class="text-danger ms-1" aria-hidden="true">*</span>
+                                    </label>
+                                    <select
+                                        id="txTipo"
+                                        v-model="form.tipo"
+                                        class="form-select"
+                                        :class="{ 'is-invalid': errors.tipo }"
+                                        required
+                                        aria-required="true"
+                                        :aria-describedby="errors.tipo ? 'txTipoError' : undefined"
+                                        :aria-invalid="errors.tipo ? 'true' : undefined"
+                                    >
+                                        <option value="" disabled>Selecione o tipo</option>
+                                        <option value="receita">Receita</option>
+                                        <option value="despesa">Despesa</option>
+                                    </select>
+                                    <div
+                                        v-if="errors.tipo"
+                                        id="txTipoError"
+                                        class="invalid-feedback"
+                                        role="alert"
+                                    >
+                                        {{ errors.tipo }}
+                                    </div>
+                                </div>
+
+                                <!-- Categoria (filtrada por tipo) -->
+                                <div class="col-12 col-sm-6">
+                                    <label for="txCategoria" class="form-label">
+                                        Categoria
+                                        <span class="text-danger ms-1" aria-hidden="true">*</span>
+                                    </label>
+                                    <select
+                                        id="txCategoria"
+                                        v-model="form.categoriaId"
+                                        class="form-select"
+                                        :class="{ 'is-invalid': errors.categoriaId }"
+                                        required
+                                        aria-required="true"
+                                        :aria-describedby="errors.categoriaId ? 'txCategoriaError' : undefined"
+                                        :aria-invalid="errors.categoriaId ? 'true' : undefined"
+                                    >
+                                        <option value="" disabled>
+                                            {{ form.tipo ? 'Selecione a categoria' : 'Selecione o tipo primeiro' }}
+                                        </option>
+                                        <option
+                                            v-for="cat in categoriasFiltradas"
+                                            :key="cat.id"
+                                            :value="cat.id"
+                                        >
+                                            {{ cat.nome }}
+                                        </option>
+                                    </select>
+                                    <div
+                                        v-if="errors.categoriaId"
+                                        id="txCategoriaError"
+                                        class="invalid-feedback"
+                                        role="alert"
+                                    >
+                                        {{ errors.categoriaId }}
+                                    </div>
+                                </div>
+
+                                <!-- Origem: tipo (conta / cartão) -->
+                                <div class="col-12 col-sm-6">
+                                    <label for="txOrigemTipo" class="form-label">
+                                        Tipo de Origem
+                                        <span class="text-danger ms-1" aria-hidden="true">*</span>
+                                    </label>
+                                    <select
+                                        id="txOrigemTipo"
+                                        v-model="form.origemTipo"
+                                        class="form-select"
+                                        :class="{ 'is-invalid': errors.origemTipo }"
+                                        aria-required="true"
+                                        :aria-describedby="errors.origemTipo ? 'txOrigemTipoError' : undefined"
+                                        :aria-invalid="errors.origemTipo ? 'true' : undefined"
+                                    >
+                                        <option value="conta">Conta Bancária</option>
+                                        <option value="cartao">Cartão de Crédito</option>
+                                    </select>
+                                    <div
+                                        v-if="errors.origemTipo"
+                                        id="txOrigemTipoError"
+                                        class="invalid-feedback"
+                                        role="alert"
+                                    >
+                                        {{ errors.origemTipo }}
+                                    </div>
+                                </div>
+
+                                <!-- Origem: conta ou cartão específico -->
+                                <div class="col-12 col-sm-6">
+                                    <label for="txOrigemId" class="form-label">
+                                        {{ form.origemTipo === 'conta' ? 'Conta Bancária' : 'Cartão de Crédito' }}
+                                        <span class="text-danger ms-1" aria-hidden="true">*</span>
+                                    </label>
+                                    <select
+                                        id="txOrigemId"
+                                        v-model="form.origemId"
+                                        class="form-select"
+                                        :class="{ 'is-invalid': errors.origemId }"
+                                        required
+                                        aria-required="true"
+                                        :aria-describedby="errors.origemId ? 'txOrigemIdError' : undefined"
+                                        :aria-invalid="errors.origemId ? 'true' : undefined"
+                                    >
+                                        <option value="" disabled>
+                                            {{ form.origemTipo === 'conta' ? 'Selecione a conta' : 'Selecione o cartão' }}
+                                        </option>
+                                        <template v-if="form.origemTipo === 'conta'">
+                                            <option
+                                                v-for="conta in contas"
+                                                :key="conta.id"
+                                                :value="conta.id"
+                                            >
+                                                {{ conta.nome }}
+                                            </option>
+                                        </template>
+                                        <template v-else>
+                                            <option
+                                                v-for="cartao in cartoes"
+                                                :key="cartao.id"
+                                                :value="cartao.id"
+                                            >
+                                                {{ cartao.nome }}
+                                            </option>
+                                        </template>
+                                    </select>
+                                    <div
+                                        v-if="errors.origemId"
+                                        id="txOrigemIdError"
+                                        class="invalid-feedback"
+                                        role="alert"
+                                    >
+                                        {{ errors.origemId }}
+                                    </div>
+                                </div>
+
+                                <!-- Status -->
+                                <div class="col-12">
+                                    <label for="txStatus" class="form-label">
+                                        Status
+                                        <span class="text-danger ms-1" aria-hidden="true">*</span>
+                                    </label>
+                                    <!--
+                                        Req 10.2: cartão de crédito sempre "pendente" e desabilitado.
+                                        Req 10.1: conta bancária pode ser pendente ou efetivada.
+                                    -->
+                                    <select
+                                        id="txStatus"
+                                        v-model="form.status"
+                                        class="form-select"
+                                        :class="{ 'is-invalid': errors.status }"
+                                        :disabled="origemEhCartao"
+                                        required
+                                        aria-required="true"
+                                        :aria-describedby="errors.status ? 'txStatusError' : (origemEhCartao ? 'txStatusInfo' : undefined)"
+                                        :aria-invalid="errors.status ? 'true' : undefined"
+                                    >
+                                        <option value="pendente">Pendente</option>
+                                        <option value="efetivada" :disabled="origemEhCartao">Efetivada</option>
+                                    </select>
+                                    <div
+                                        v-if="origemEhCartao"
+                                        id="txStatusInfo"
+                                        class="form-text text-muted d-flex align-items-center gap-1"
+                                    >
+                                        <i class="bi bi-info-circle" aria-hidden="true"></i>
+                                        Transações de cartão são sempre pendentes até o pagamento da fatura.
+                                    </div>
+                                    <div
+                                        v-if="errors.status"
+                                        id="txStatusError"
+                                        class="invalid-feedback"
+                                        role="alert"
+                                    >
+                                        {{ errors.status }}
+                                    </div>
+                                </div>
+
+                            </div>
+                        </form>
+                    </div>
+
+                    <!-- Rodapé -->
+                    <div class="modal-footer">
+                        <button
+                            type="button"
+                            class="btn btn-secondary"
+                            :disabled="isSubmitting"
+                            @click="close"
+                        >
+                            <i class="bi bi-x-lg me-1" aria-hidden="true"></i>
+                            Cancelar
+                        </button>
+                        <button
+                            type="submit"
+                            form="transaction-form"
+                            class="btn btn-primary d-flex align-items-center gap-2"
+                            :disabled="isSubmitting"
+                            :aria-busy="isSubmitting"
+                        >
+                            <span
+                                v-if="isSubmitting"
+                                class="spinner-border spinner-border-sm"
+                                role="status"
+                                aria-hidden="true"
+                            ></span>
+                            <i v-else :class="isEditing ? 'bi bi-check-lg' : 'bi bi-plus-lg'" aria-hidden="true"></i>
+                            {{ isEditing ? 'Salvar alterações' : 'Criar transação' }}
+                        </button>
+                    </div>
+
                 </div>
             </div>
         </div>
     `,
 }
+
 const BudgetView = {
+    setup() {
+        const now = new Date()
+
+        // -------------------------------------------------------
+        // Estado dos filtros de período
+        // -------------------------------------------------------
+
+        /** Mês selecionado (1–12); padrão: mês corrente */
+        const filterMonth = ref(now.getMonth() + 1)
+
+        /** Ano selecionado; padrão: ano corrente */
+        const filterYear = ref(now.getFullYear())
+
+        /** Array de anos disponíveis (5 anos atrás até 2 anos à frente) */
+        const anosDisponiveis = computed(() => {
+            const anos = []
+            for (let y = now.getFullYear() - 5; y <= now.getFullYear() + 2; y++) {
+                anos.push(y)
+            }
+            return anos
+        })
+
+        /** Nomes completos dos meses para o seletor */
+        const NOMES_MESES = [
+            'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+            'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
+        ]
+
+        // -------------------------------------------------------
+        // Dados computados
+        // -------------------------------------------------------
+
+        /** Todas as categorias: padrão + personalizadas */
+        const todasCategorias = computed(() =>
+            [...CATEGORIAS_PADRAO, ...store.data.categories]
+        )
+
+        /**
+         * Orçamentos filtrados pelo período selecionado com dados
+         * calculados: categoria nome, valor realizado, diferença e flag de alerta.
+         *
+         * Req 6.3: valor planejado, valor realizado e diferença por categoria.
+         * Req 6.7: destaque visual para despesas onde realizado > planejado.
+         */
+        const orcamentosPeriodo = computed(() => {
+            const budgets = store.data.budgets.filter(
+                b => b.mes === filterMonth.value && b.ano === filterYear.value
+            )
+
+            return budgets.map(budget => {
+                const categoria = todasCategorias.value.find(c => c.id === budget.categoriaId)
+                const nomeCategoria = categoria ? categoria.nome : '—'
+                const realizado = CalculationService.getBudgetRealized(
+                    budget.categoriaId,
+                    filterMonth.value,
+                    filterYear.value,
+                    store.data.transactions
+                )
+                const diferenca = budget.valorPlanejado - realizado
+                // Req 6.7: destaque em vermelho para despesas onde realizado > planejado
+                const excedido = budget.tipo === 'despesa' && realizado > budget.valorPlanejado
+
+                return {
+                    ...budget,
+                    nomeCategoria,
+                    realizado,
+                    diferenca,
+                    excedido,
+                }
+            })
+        })
+
+        /**
+         * Resumo do orçamento do período.
+         * Req 6.6: total planejado/realizado de receitas e despesas,
+         * saldo líquido planejado e realizado.
+         */
+        const resumo = computed(() => {
+            const items = orcamentosPeriodo.value
+
+            const receitasPlanejado = items
+                .filter(i => i.tipo === 'receita')
+                .reduce((sum, i) => sum + i.valorPlanejado, 0)
+
+            const receitasRealizado = items
+                .filter(i => i.tipo === 'receita')
+                .reduce((sum, i) => sum + i.realizado, 0)
+
+            const despesasPlanejado = items
+                .filter(i => i.tipo === 'despesa')
+                .reduce((sum, i) => sum + i.valorPlanejado, 0)
+
+            const despesasRealizado = items
+                .filter(i => i.tipo === 'despesa')
+                .reduce((sum, i) => sum + i.realizado, 0)
+
+            return {
+                receitasPlanejado,
+                receitasRealizado,
+                despesasPlanejado,
+                despesasRealizado,
+                saldoLiquidoPlanejado: receitasPlanejado - despesasPlanejado,
+                saldoLiquidoRealizado: receitasRealizado - despesasRealizado,
+            }
+        })
+
+        // -------------------------------------------------------
+        // BudgetForm — estado do modal
+        // -------------------------------------------------------
+
+        /** Referência ao componente BudgetForm para chamar open() */
+        const budgetFormRef = ref(null)
+
+        /** Orçamento sendo editado; null quando o modal está em modo criação */
+        const editingBudget = ref(null)
+
+        // -------------------------------------------------------
+        // Ações
+        // -------------------------------------------------------
+
+        /**
+         * Abre o BudgetForm em modo criação.
+         * Req 6.1: formulário de novo orçamento.
+         */
+        function onNewBudget() {
+            editingBudget.value = null
+            budgetFormRef.value?.open()
+        }
+
+        /**
+         * Abre o BudgetForm em modo edição com o orçamento selecionado.
+         * Req 6.4: editar valor planejado do orçamento.
+         */
+        function onEditBudget(budget) {
+            editingBudget.value = budget
+            budgetFormRef.value?.open()
+        }
+
+        /**
+         * Callback quando o BudgetForm é fechado.
+         * Limpa o estado de edição.
+         */
+        function onFormClose() {
+            editingBudget.value = null
+        }
+
+        /**
+         * Exclui um orçamento com confirmação.
+         * Req 6.5: confirmação antes de excluir, remove apenas o planejamento sem afetar transações.
+         */
+        async function onDeleteBudget(budget) {
+            const confirmed = await NotificationService.confirm(
+                `Tem certeza que deseja excluir o orçamento de "${budget.nomeCategoria}"? ` +
+                `Esta ação não pode ser desfeita.`,
+                'Excluir Orçamento'
+            )
+            if (!confirmed) return
+
+            store.data.budgets = store.data.budgets.filter(b => b.id !== budget.id)
+            scheduleAutoSave()
+            NotificationService.success(`Orçamento de "${budget.nomeCategoria}" excluído com sucesso.`)
+        }
+
+        return {
+            // Filtros
+            filterMonth,
+            filterYear,
+            anosDisponiveis,
+            NOMES_MESES,
+            // Dados
+            orcamentosPeriodo,
+            resumo,
+            // BudgetForm
+            budgetFormRef,
+            editingBudget,
+            onFormClose,
+            // Ações
+            onNewBudget,
+            onEditBudget,
+            onDeleteBudget,
+            // Utilitários
+            formatCurrency,
+        }
+    },
+
     template: `
         <div class="container py-4">
-            <div class="row">
-                <div class="col-12">
-                    <h2 class="mb-3">Orçamento</h2>
-                    <p class="text-muted">Em construção…</p>
+
+            <!-- ================================================
+                 Cabeçalho
+                 ================================================ -->
+            <div class="d-flex align-items-center justify-content-between mb-4 flex-wrap gap-2">
+                <div>
+                    <h2 class="mb-0 fw-bold d-flex align-items-center gap-2">
+                        <i class="bi bi-piggy-bank text-primary" aria-hidden="true"></i>
+                        Orçamento
+                    </h2>
+                    <p class="text-muted small mb-0 mt-1">
+                        {{ orcamentosPeriodo.length }}
+                        {{ orcamentosPeriodo.length === 1 ? 'item de orçamento' : 'itens de orçamento' }}
+                    </p>
+                </div>
+                <button
+                    class="btn btn-primary d-flex align-items-center gap-2"
+                    @click="onNewBudget"
+                    aria-label="Adicionar novo orçamento"
+                >
+                    <i class="bi bi-plus-circle" aria-hidden="true"></i>
+                    Novo Orçamento
+                </button>
+            </div>
+
+            <!-- ================================================
+                 Seletor de período
+                 ================================================ -->
+            <section
+                class="card border-0 shadow-sm mb-4"
+                aria-label="Seletor de período do orçamento"
+            >
+                <div class="card-body">
+                    <h6 class="card-title mb-3 d-flex align-items-center gap-2 fw-semibold">
+                        <i class="bi bi-calendar3 text-primary" aria-hidden="true"></i>
+                        Período
+                    </h6>
+                    <div class="row g-3">
+                        <!-- Mês -->
+                        <div class="col-6 col-sm-4 col-md-3">
+                            <label for="budgetFiltroMes" class="form-label form-label-sm">Mês</label>
+                            <select
+                                id="budgetFiltroMes"
+                                v-model.number="filterMonth"
+                                class="form-select form-select-sm"
+                                aria-label="Selecionar mês do orçamento"
+                            >
+                                <option
+                                    v-for="(nome, idx) in NOMES_MESES"
+                                    :key="idx + 1"
+                                    :value="idx + 1"
+                                >
+                                    {{ nome }}
+                                </option>
+                            </select>
+                        </div>
+
+                        <!-- Ano -->
+                        <div class="col-6 col-sm-4 col-md-3">
+                            <label for="budgetFiltroAno" class="form-label form-label-sm">Ano</label>
+                            <select
+                                id="budgetFiltroAno"
+                                v-model.number="filterYear"
+                                class="form-select form-select-sm"
+                                aria-label="Selecionar ano do orçamento"
+                            >
+                                <option
+                                    v-for="ano in anosDisponiveis"
+                                    :key="ano"
+                                    :value="ano"
+                                >
+                                    {{ ano }}
+                                </option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ================================================
+                 Resumo do orçamento — Req 6.6
+                 ================================================ -->
+            <section
+                class="row g-3 mb-4"
+                aria-label="Resumo do orçamento do período"
+            >
+                <!-- Total Receitas Planejado -->
+                <div class="col-12 col-md-4 col-lg-2">
+                    <div class="card border-0 shadow-sm h-100">
+                        <div class="card-body text-center">
+                            <p class="text-muted small mb-1">Receitas Planejadas</p>
+                            <p class="fw-bold text-success mb-0">
+                                {{ formatCurrency(resumo.receitasPlanejado) }}
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Total Receitas Realizado -->
+                <div class="col-12 col-md-4 col-lg-2">
+                    <div class="card border-0 shadow-sm h-100">
+                        <div class="card-body text-center">
+                            <p class="text-muted small mb-1">Receitas Realizadas</p>
+                            <p class="fw-bold text-success mb-0">
+                                {{ formatCurrency(resumo.receitasRealizado) }}
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Total Despesas Planejado -->
+                <div class="col-12 col-md-4 col-lg-2">
+                    <div class="card border-0 shadow-sm h-100">
+                        <div class="card-body text-center">
+                            <p class="text-muted small mb-1">Despesas Planejadas</p>
+                            <p class="fw-bold text-danger mb-0">
+                                {{ formatCurrency(resumo.despesasPlanejado) }}
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Total Despesas Realizado -->
+                <div class="col-12 col-md-4 col-lg-2">
+                    <div class="card border-0 shadow-sm h-100">
+                        <div class="card-body text-center">
+                            <p class="text-muted small mb-1">Despesas Realizadas</p>
+                            <p class="fw-bold text-danger mb-0">
+                                {{ formatCurrency(resumo.despesasRealizado) }}
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Saldo Líquido Planejado -->
+                <div class="col-12 col-md-4 col-lg-2">
+                    <div class="card border-0 shadow-sm h-100">
+                        <div class="card-body text-center">
+                            <p class="text-muted small mb-1">Saldo Planejado</p>
+                            <p
+                                class="fw-bold mb-0"
+                                :class="resumo.saldoLiquidoPlanejado >= 0 ? 'text-primary' : 'text-danger'"
+                            >
+                                {{ formatCurrency(resumo.saldoLiquidoPlanejado) }}
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Saldo Líquido Realizado -->
+                <div class="col-12 col-md-4 col-lg-2">
+                    <div class="card border-0 shadow-sm h-100">
+                        <div class="card-body text-center">
+                            <p class="text-muted small mb-1">Saldo Realizado</p>
+                            <p
+                                class="fw-bold mb-0"
+                                :class="resumo.saldoLiquidoRealizado >= 0 ? 'text-primary' : 'text-danger'"
+                            >
+                                {{ formatCurrency(resumo.saldoLiquidoRealizado) }}
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ================================================
+                 Tabela de orçamento — Req 6.3, 6.7
+                 ================================================ -->
+            <section
+                class="card border-0 shadow-sm"
+                aria-label="Tabela de orçamento do período"
+            >
+                <div class="card-body">
+                    <h6 class="card-title mb-3 d-flex align-items-center gap-2 fw-semibold">
+                        <i class="bi bi-table text-primary" aria-hidden="true"></i>
+                        Itens do Orçamento
+                    </h6>
+
+                    <!-- Tabela visível quando há itens -->
+                    <div v-if="orcamentosPeriodo.length > 0" class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th scope="col">Categoria</th>
+                                    <th scope="col">Tipo</th>
+                                    <th scope="col" class="text-end">Planejado</th>
+                                    <th scope="col" class="text-end">Realizado</th>
+                                    <th scope="col" class="text-end">Diferença</th>
+                                    <th scope="col" class="text-center">Ações</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr
+                                    v-for="item in orcamentosPeriodo"
+                                    :key="item.id"
+                                    :class="{ 'table-danger': item.excedido }"
+                                >
+                                    <td>
+                                        <span class="fw-medium">{{ item.nomeCategoria }}</span>
+                                        <i
+                                            v-if="item.excedido"
+                                            class="bi bi-exclamation-triangle-fill text-danger ms-2"
+                                            title="Orçamento excedido"
+                                            aria-label="Orçamento excedido"
+                                        ></i>
+                                    </td>
+                                    <td>
+                                        <span
+                                            class="badge"
+                                            :class="item.tipo === 'receita' ? 'bg-success' : 'bg-danger'"
+                                        >
+                                            {{ item.tipo === 'receita' ? 'Receita' : 'Despesa' }}
+                                        </span>
+                                    </td>
+                                    <td class="text-end">{{ formatCurrency(item.valorPlanejado) }}</td>
+                                    <td class="text-end">
+                                        <span :class="item.excedido ? 'text-danger fw-bold' : ''">
+                                            {{ formatCurrency(item.realizado) }}
+                                        </span>
+                                    </td>
+                                    <td class="text-end">
+                                        <span
+                                            :class="item.diferenca < 0 ? 'text-danger fw-bold' : 'text-success'"
+                                        >
+                                            {{ formatCurrency(item.diferenca) }}
+                                        </span>
+                                    </td>
+                                    <td class="text-center">
+                                        <div class="btn-group btn-group-sm">
+                                            <button
+                                                type="button"
+                                                class="btn btn-outline-primary"
+                                                @click="onEditBudget(item)"
+                                                :aria-label="'Editar orçamento de ' + item.nomeCategoria"
+                                                title="Editar"
+                                            >
+                                                <i class="bi bi-pencil" aria-hidden="true"></i>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                class="btn btn-outline-danger"
+                                                @click="onDeleteBudget(item)"
+                                                :aria-label="'Excluir orçamento de ' + item.nomeCategoria"
+                                                title="Excluir"
+                                            >
+                                                <i class="bi bi-trash" aria-hidden="true"></i>
+                                            </button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <!-- Mensagem quando não há itens -->
+                    <div v-else class="text-center py-5">
+                        <i class="bi bi-piggy-bank text-muted" style="font-size: 3rem;" aria-hidden="true"></i>
+                        <p class="text-muted mt-3 mb-1">Nenhum orçamento cadastrado para este período.</p>
+                        <p class="text-muted small">
+                            Clique em <strong>Novo Orçamento</strong> para começar a planejar.
+                        </p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Modal de criação/edição de orçamento -->
+            <budget-form
+                ref="budgetFormRef"
+                :editing-budget="editingBudget"
+                :filter-month="filterMonth"
+                :filter-year="filterYear"
+                @close="onFormClose"
+            />
+
+        </div>
+    `,
+}
+
+// ============================================================
+// BUDGET FORM — Modal de criação e edição de orçamentos
+// ============================================================
+
+/**
+ * BudgetForm — modal Bootstrap 5 para criação e edição de Orçamentos.
+ *
+ * Modos de operação:
+ *  - Criação: `editingBudget` é null. Gera novo UUID e define criadoEm.
+ *  - Edição: `editingBudget` contém o orçamento original. Preserva id e criadoEm;
+ *    permite editar valorPlanejado (tipo e categoria são read-only na edição).
+ *
+ * Props:
+ *   editingBudget {Object|null} — orçamento sendo editado ou null para criação.
+ *   filterMonth {Number} — mês do período selecionado (1–12).
+ *   filterYear {Number} — ano do período selecionado.
+ *
+ * Emits:
+ *   close — solicitação de fechar o modal (parent limpa editingBudget).
+ *
+ * Req 6.1: criar orçamento com categoria, tipo e valorPlanejado.
+ * Req 6.2: unicidade (categoria + período) via ValidationService.validateBudget.
+ * Req 6.4: editar orçamento para atualizar valor planejado.
+ */
+const BudgetForm = {
+    props: {
+        /** Orçamento sendo editado, ou null para criar novo */
+        editingBudget: {
+            type: Object,
+            default: null,
+        },
+        /** Mês do período selecionado no BudgetView */
+        filterMonth: {
+            type: Number,
+            required: true,
+        },
+        /** Ano do período selecionado no BudgetView */
+        filterYear: {
+            type: Number,
+            required: true,
+        },
+    },
+
+    emits: ['close'],
+
+    setup(props, { emit }) {
+        /** Referência ao elemento DOM do modal Bootstrap */
+        const modalEl = ref(null)
+        /** Instância Bootstrap.Modal */
+        let bsModal = null
+
+        // ---- Estado do formulário ----
+        const form = reactive({
+            tipo: '',
+            categoriaId: '',
+            valorPlanejado: '',
+        })
+
+        /** Erros de validação por campo — mapeados de ValidationService.validateBudget */
+        const errors = reactive({})
+
+        /** Indica se o formulário está sendo submetido (evita duplo envio) */
+        const isSubmitting = ref(false)
+
+        /** true quando está em modo edição */
+        const isEditing = computed(() => props.editingBudget !== null)
+
+        /** Título do modal baseado no modo */
+        const modalTitle = computed(() =>
+            isEditing.value ? 'Editar Orçamento' : 'Novo Orçamento'
+        )
+
+        /** Todas as categorias: padrão + personalizadas */
+        const todasCategorias = computed(() =>
+            [...CATEGORIAS_PADRAO, ...store.data.categories]
+        )
+
+        /** Categorias filtradas pelo tipo selecionado */
+        const categoriasFiltradas = computed(() => {
+            if (!form.tipo) return []
+            return todasCategorias.value
+                .filter(c => c.tipo === form.tipo)
+                .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))
+        })
+
+        /**
+         * Preenche o formulário com os dados do orçamento sendo editado,
+         * ou limpa tudo para criação.
+         */
+        function resetForm() {
+            Object.keys(errors).forEach(k => delete errors[k])
+
+            if (props.editingBudget) {
+                // Modo edição: preenche com dados existentes
+                const cat = todasCategorias.value.find(c => c.id === props.editingBudget.categoriaId)
+                form.tipo = cat ? cat.tipo : (props.editingBudget.tipo || '')
+                form.categoriaId = props.editingBudget.categoriaId || ''
+                form.valorPlanejado = props.editingBudget.valorPlanejado ?? ''
+            } else {
+                form.tipo = ''
+                form.categoriaId = ''
+                form.valorPlanejado = ''
+            }
+        }
+
+        /**
+         * Abre o modal Bootstrap 5 programaticamente e reinicia o formulário.
+         * Chamado pelo BudgetView via ref de componente (budgetFormRef.value.open()).
+         */
+        function open() {
+            resetForm()
+            bsModal?.show()
+        }
+
+        /**
+         * Fecha o modal e emite 'close' para o pai limpar o estado de edição.
+         */
+        function close() {
+            bsModal?.hide()
+            emit('close')
+        }
+
+        /**
+         * Valida e persiste o orçamento no store.
+         * - Criação: gera UUID, define criadoEm e atualizadoEm.
+         * - Edição: preserva id e criadoEm; atualiza valorPlanejado e atualizadoEm.
+         * Chama scheduleAutoSave() após a mutação.
+         *
+         * Req 6.1: validar categoria, tipo e valorPlanejado.
+         * Req 6.2: unicidade (categoriaId + mes + ano) via ValidationService.validateBudget.
+         * Req 6.4: editar valor planejado do orçamento.
+         */
+        async function onSubmit() {
+            if (isSubmitting.value) return
+
+            Object.keys(errors).forEach(k => delete errors[k])
+
+            const valorNum = parseFloat(form.valorPlanejado)
+
+            const payload = {
+                categoriaId: form.categoriaId,
+                tipo: form.tipo,
+                mes: props.filterMonth,
+                ano: props.filterYear,
+                valorPlanejado: isNaN(valorNum) ? '' : valorNum,
+            }
+
+            const editingId = isEditing.value ? props.editingBudget.id : null
+            const validation = ValidationService.validateBudget(payload, editingId)
+            if (!validation.valid) {
+                Object.assign(errors, validation.errors)
+                return
+            }
+
+            isSubmitting.value = true
+            try {
+                const now = new Date().toISOString()
+
+                if (isEditing.value) {
+                    // Modo edição: preserva id e criadoEm (Req 6.4)
+                    const index = store.data.budgets.findIndex(
+                        b => b.id === props.editingBudget.id
+                    )
+                    if (index !== -1) {
+                        store.data.budgets[index] = {
+                            ...store.data.budgets[index],
+                            categoriaId: payload.categoriaId,
+                            tipo: payload.tipo,
+                            valorPlanejado: payload.valorPlanejado,
+                            atualizadoEm: now,
+                        }
+                    }
+                    NotificationService.success('Orçamento atualizado com sucesso.')
+                } else {
+                    // Modo criação: gera UUID
+                    const newBudget = {
+                        id: crypto.randomUUID(),
+                        categoriaId: payload.categoriaId,
+                        tipo: payload.tipo,
+                        mes: payload.mes,
+                        ano: payload.ano,
+                        valorPlanejado: payload.valorPlanejado,
+                        criadoEm: now,
+                        atualizadoEm: now,
+                    }
+                    store.data.budgets.push(newBudget)
+                    NotificationService.success('Orçamento criado com sucesso.')
+                }
+
+                scheduleAutoSave()
+                close()
+            } finally {
+                isSubmitting.value = false
+            }
+        }
+
+        // Inicializa o modal Bootstrap 5 após o componente ser montado
+        onMounted(() => {
+            if (modalEl.value) {
+                bsModal = new bootstrap.Modal(modalEl.value, { backdrop: 'static' })
+                modalEl.value.addEventListener('hidden.bs.modal', () => {
+                    emit('close')
+                })
+            }
+        })
+
+        // Quando editingBudget muda de fora, atualiza o formulário
+        watch(
+            () => props.editingBudget,
+            () => {
+                if (props.editingBudget !== undefined) {
+                    resetForm()
+                }
+            }
+        )
+
+        // Quando tipo muda, limpar categoriaId se a categoria atual não pertence ao novo tipo
+        watch(
+            () => form.tipo,
+            (newTipo) => {
+                if (!isEditing.value && form.categoriaId) {
+                    const cat = todasCategorias.value.find(c => c.id === form.categoriaId)
+                    if (cat && cat.tipo !== newTipo) {
+                        form.categoriaId = ''
+                    }
+                }
+            }
+        )
+
+        return {
+            modalEl,
+            form,
+            errors,
+            isSubmitting,
+            isEditing,
+            modalTitle,
+            categoriasFiltradas,
+            open,
+            close,
+            onSubmit,
+        }
+    },
+
+    template: `
+        <div
+            ref="modalEl"
+            class="modal fade"
+            tabindex="-1"
+            role="dialog"
+            :aria-labelledby="isEditing ? 'budgetFormTitleEdit' : 'budgetFormTitleNew'"
+            aria-modal="true"
+        >
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content">
+
+                    <!-- Cabeçalho -->
+                    <div class="modal-header">
+                        <h5
+                            class="modal-title d-flex align-items-center gap-2"
+                            :id="isEditing ? 'budgetFormTitleEdit' : 'budgetFormTitleNew'"
+                        >
+                            <i :class="isEditing ? 'bi bi-pencil-square' : 'bi bi-plus-circle'" aria-hidden="true"></i>
+                            {{ modalTitle }}
+                        </h5>
+                        <button
+                            type="button"
+                            class="btn-close"
+                            aria-label="Fechar"
+                            :disabled="isSubmitting"
+                            @click="close"
+                        ></button>
+                    </div>
+
+                    <!-- Corpo -->
+                    <div class="modal-body">
+                        <form
+                            id="budget-form"
+                            novalidate
+                            @submit.prevent="onSubmit"
+                        >
+
+                            <!-- Tipo -->
+                            <div class="mb-3">
+                                <label for="budgetTipo" class="form-label">
+                                    Tipo
+                                    <span class="text-danger ms-1" aria-hidden="true">*</span>
+                                </label>
+                                <select
+                                    id="budgetTipo"
+                                    v-model="form.tipo"
+                                    class="form-select"
+                                    :class="{ 'is-invalid': errors.tipo }"
+                                    required
+                                    :disabled="isEditing"
+                                    aria-required="true"
+                                    :aria-describedby="errors.tipo ? 'budgetTipoError' : (isEditing ? 'budgetTipoHint' : undefined)"
+                                    :aria-invalid="errors.tipo ? 'true' : undefined"
+                                >
+                                    <option value="" disabled>Selecione o tipo</option>
+                                    <option value="receita">Receita</option>
+                                    <option value="despesa">Despesa</option>
+                                </select>
+                                <div
+                                    v-if="isEditing"
+                                    id="budgetTipoHint"
+                                    class="form-text text-muted"
+                                >
+                                    O tipo não pode ser alterado após a criação.
+                                </div>
+                                <div
+                                    v-if="errors.tipo"
+                                    id="budgetTipoError"
+                                    class="invalid-feedback"
+                                    role="alert"
+                                >
+                                    {{ errors.tipo }}
+                                </div>
+                            </div>
+
+                            <!-- Categoria (filtrada por tipo) -->
+                            <div class="mb-3">
+                                <label for="budgetCategoria" class="form-label">
+                                    Categoria
+                                    <span class="text-danger ms-1" aria-hidden="true">*</span>
+                                </label>
+                                <select
+                                    id="budgetCategoria"
+                                    v-model="form.categoriaId"
+                                    class="form-select"
+                                    :class="{ 'is-invalid': errors.categoriaId }"
+                                    required
+                                    :disabled="isEditing || !form.tipo"
+                                    aria-required="true"
+                                    :aria-describedby="errors.categoriaId ? 'budgetCategoriaError' : (isEditing ? 'budgetCategoriaHint' : undefined)"
+                                    :aria-invalid="errors.categoriaId ? 'true' : undefined"
+                                >
+                                    <option value="" disabled>
+                                        {{ form.tipo ? 'Selecione a categoria' : 'Selecione o tipo primeiro' }}
+                                    </option>
+                                    <option
+                                        v-for="cat in categoriasFiltradas"
+                                        :key="cat.id"
+                                        :value="cat.id"
+                                    >
+                                        {{ cat.nome }}
+                                    </option>
+                                </select>
+                                <div
+                                    v-if="isEditing"
+                                    id="budgetCategoriaHint"
+                                    class="form-text text-muted"
+                                >
+                                    A categoria não pode ser alterada após a criação.
+                                </div>
+                                <div
+                                    v-if="errors.categoriaId"
+                                    id="budgetCategoriaError"
+                                    class="invalid-feedback"
+                                    role="alert"
+                                >
+                                    {{ errors.categoriaId }}
+                                </div>
+                            </div>
+
+                            <!-- Valor Planejado -->
+                            <div class="mb-3">
+                                <label for="budgetValor" class="form-label">
+                                    Valor Planejado (R$)
+                                    <span class="text-danger ms-1" aria-hidden="true">*</span>
+                                </label>
+                                <input
+                                    id="budgetValor"
+                                    v-model.number="form.valorPlanejado"
+                                    type="number"
+                                    class="form-control"
+                                    :class="{ 'is-invalid': errors.valorPlanejado }"
+                                    min="0.01"
+                                    max="9999999.99"
+                                    step="0.01"
+                                    placeholder="Ex.: 1500.00"
+                                    required
+                                    aria-required="true"
+                                    :aria-describedby="errors.valorPlanejado ? 'budgetValorError' : undefined"
+                                    :aria-invalid="errors.valorPlanejado ? 'true' : undefined"
+                                />
+                                <div
+                                    v-if="errors.valorPlanejado"
+                                    id="budgetValorError"
+                                    class="invalid-feedback"
+                                    role="alert"
+                                >
+                                    {{ errors.valorPlanejado }}
+                                </div>
+                            </div>
+
+                        </form>
+                    </div>
+
+                    <!-- Rodapé -->
+                    <div class="modal-footer">
+                        <button
+                            type="button"
+                            class="btn btn-outline-secondary"
+                            :disabled="isSubmitting"
+                            @click="close"
+                        >
+                            Cancelar
+                        </button>
+                        <button
+                            type="submit"
+                            form="budget-form"
+                            class="btn btn-primary d-flex align-items-center gap-2"
+                            :disabled="isSubmitting"
+                        >
+                            <span
+                                v-if="isSubmitting"
+                                class="spinner-border spinner-border-sm"
+                                role="status"
+                                aria-hidden="true"
+                            ></span>
+                            <i v-else :class="isEditing ? 'bi bi-check-lg' : 'bi bi-plus-circle'" aria-hidden="true"></i>
+                            {{ isEditing ? 'Salvar' : 'Criar Orçamento' }}
+                        </button>
+                    </div>
+
                 </div>
             </div>
         </div>
     `,
 }
+
 const ReportsView = {
     template: `
         <div class="container py-4">
@@ -2276,15 +6682,665 @@ const ReportsView = {
         </div>
     `,
 }
-const SettingsView = {
+// ============================================================
+// CATEGORY FORM — Modal de criação e edição de categorias personalizadas
+// ============================================================
+
+/**
+ * CategoryForm — modal Bootstrap 5 para criação e edição de Categorias personalizadas.
+ *
+ * Modos de operação:
+ *  - Criação: `editingCategory` é null. Gera novo UUID e define criadoEm.
+ *  - Edição: `editingCategory` contém a categoria original. Preserva id, tipo e criadoEm;
+ *    permite editar apenas o nome.
+ *
+ * Props:
+ *   editingCategory {Object|null} — categoria sendo editada ou null para criação.
+ *
+ * Emits:
+ *   close — solicitação de fechar o modal (parent limpa editingCategory).
+ *
+ * Req 4.2: nome obrigatório (max 50), tipo obrigatório.
+ * Req 4.3: unicidade case-insensitive via ValidationService.validateCategory.
+ * Req 4.4: editar nome, tipo é somente-leitura na edição.
+ * Req 9.4: UUID gerado na criação e preservado na edição.
+ */
+const CategoryForm = {
+    props: {
+        /** Categoria sendo editada, ou null para criar nova */
+        editingCategory: {
+            type: Object,
+            default: null,
+        },
+    },
+
+    emits: ['close'],
+
+    setup(props, { emit }) {
+        /** Referência ao elemento DOM do modal Bootstrap */
+        const modalEl = ref(null)
+        /** Instância Bootstrap.Modal */
+        let bsModal = null
+
+        // ---- Estado do formulário ----
+        const form = reactive({
+            nome: '',
+            tipo: '',
+        })
+
+        /** Erros de validação por campo — mapeados de ValidationService.validateCategory */
+        const errors = reactive({})
+
+        /** Indica se o formulário está sendo submetido (evita duplo envio) */
+        const isSubmitting = ref(false)
+
+        /** true quando está em modo edição */
+        const isEditing = computed(() => props.editingCategory !== null)
+
+        /** Título do modal baseado no modo */
+        const modalTitle = computed(() =>
+            isEditing.value ? 'Editar Categoria' : 'Nova Categoria'
+        )
+
+        /**
+         * Preenche o formulário com os dados da categoria sendo editada,
+         * ou limpa tudo para criação.
+         */
+        function resetForm() {
+            Object.keys(errors).forEach(k => delete errors[k])
+
+            if (props.editingCategory) {
+                form.nome = props.editingCategory.nome ?? ''
+                form.tipo = props.editingCategory.tipo ?? ''
+            } else {
+                form.nome = ''
+                form.tipo = ''
+            }
+        }
+
+        /**
+         * Abre o modal Bootstrap 5 programaticamente e reinicia o formulário.
+         * Chamado pelo SettingsView via ref de componente (categoryFormRef.value.open()).
+         */
+        function open() {
+            resetForm()
+            bsModal?.show()
+        }
+
+        /**
+         * Fecha o modal e emite 'close' para o pai limpar o estado de edição.
+         */
+        function close() {
+            bsModal?.hide()
+            emit('close')
+        }
+
+        /**
+         * Valida e persiste a categoria no store.
+         * - Criação: gera UUID, define criadoEm.
+         * - Edição: preserva id, tipo e criadoEm; atualiza apenas o nome.
+         * Chama scheduleAutoSave() após a mutação.
+         *
+         * Req 4.2: validar nome e tipo.
+         * Req 4.3: unicidade case-insensitive via ValidationService.validateCategory.
+         * Req 9.4: UUID gerado na criação e preservado na edição.
+         */
+        async function onSubmit() {
+            if (isSubmitting.value) return
+
+            Object.keys(errors).forEach(k => delete errors[k])
+
+            const payload = {
+                nome: form.nome?.trim() ?? '',
+                tipo: form.tipo,
+            }
+
+            const editingId = isEditing.value ? props.editingCategory.id : null
+            const validation = ValidationService.validateCategory(payload, editingId)
+            if (!validation.valid) {
+                Object.assign(errors, validation.errors)
+                return
+            }
+
+            isSubmitting.value = true
+            try {
+                const now = new Date().toISOString()
+
+                if (isEditing.value) {
+                    // Modo edição: preserva id, tipo e criadoEm (Req 4.4, 9.4)
+                    const index = store.data.categories.findIndex(
+                        c => c.id === props.editingCategory.id
+                    )
+                    if (index !== -1) {
+                        store.data.categories[index] = {
+                            id: props.editingCategory.id,
+                            tipo: props.editingCategory.tipo,
+                            criadoEm: props.editingCategory.criadoEm,
+                            nome: payload.nome,
+                        }
+                    }
+                    NotificationService.success(`Categoria "${payload.nome}" atualizada com sucesso.`)
+                } else {
+                    // Modo criação: gera UUID (Req 9.4)
+                    const newCategory = {
+                        id: crypto.randomUUID(),
+                        nome: payload.nome,
+                        tipo: payload.tipo,
+                        criadoEm: now,
+                    }
+                    store.data.categories.push(newCategory)
+                    NotificationService.success(`Categoria "${payload.nome}" criada com sucesso.`)
+                }
+
+                scheduleAutoSave()
+                close()
+            } finally {
+                isSubmitting.value = false
+            }
+        }
+
+        // Inicializa o modal Bootstrap 5 após o componente ser montado
+        onMounted(() => {
+            if (modalEl.value) {
+                bsModal = new bootstrap.Modal(modalEl.value, { backdrop: 'static' })
+                modalEl.value.addEventListener('hidden.bs.modal', () => {
+                    emit('close')
+                })
+            }
+        })
+
+        // Quando editingCategory muda de fora, atualiza o formulário
+        watch(
+            () => props.editingCategory,
+            () => {
+                if (props.editingCategory !== undefined) {
+                    resetForm()
+                }
+            }
+        )
+
+        return {
+            modalEl,
+            form,
+            errors,
+            isSubmitting,
+            isEditing,
+            modalTitle,
+            open,
+            close,
+            onSubmit,
+        }
+    },
+
     template: `
-        <div class="container py-4">
-            <div class="row">
-                <div class="col-12">
-                    <h2 class="mb-3">Configurações</h2>
-                    <p class="text-muted">Em construção…</p>
+        <div
+            ref="modalEl"
+            class="modal fade"
+            tabindex="-1"
+            role="dialog"
+            :aria-labelledby="isEditing ? 'categoryFormTitleEdit' : 'categoryFormTitleNew'"
+            aria-modal="true"
+        >
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content">
+
+                    <!-- Cabeçalho -->
+                    <div class="modal-header">
+                        <h5
+                            class="modal-title d-flex align-items-center gap-2"
+                            :id="isEditing ? 'categoryFormTitleEdit' : 'categoryFormTitleNew'"
+                        >
+                            <i :class="isEditing ? 'bi bi-pencil-square' : 'bi bi-plus-circle'" aria-hidden="true"></i>
+                            {{ modalTitle }}
+                        </h5>
+                        <button
+                            type="button"
+                            class="btn-close"
+                            aria-label="Fechar"
+                            :disabled="isSubmitting"
+                            @click="close"
+                        ></button>
+                    </div>
+
+                    <!-- Corpo -->
+                    <div class="modal-body">
+                        <form
+                            id="category-form"
+                            novalidate
+                            @submit.prevent="onSubmit"
+                        >
+
+                            <!-- Nome da categoria -->
+                            <div class="mb-3">
+                                <label for="categoryNome" class="form-label">
+                                    Nome
+                                    <span class="text-danger ms-1" aria-hidden="true">*</span>
+                                </label>
+                                <input
+                                    id="categoryNome"
+                                    v-model="form.nome"
+                                    type="text"
+                                    class="form-control"
+                                    :class="{ 'is-invalid': errors.nome }"
+                                    maxlength="50"
+                                    placeholder="Ex.: Pets, Academia, Streaming"
+                                    required
+                                    autocomplete="off"
+                                    aria-required="true"
+                                    :aria-describedby="errors.nome ? 'categoryNomeError' : undefined"
+                                    :aria-invalid="errors.nome ? 'true' : undefined"
+                                />
+                                <div
+                                    v-if="errors.nome"
+                                    id="categoryNomeError"
+                                    class="invalid-feedback"
+                                    role="alert"
+                                >
+                                    {{ errors.nome }}
+                                </div>
+                            </div>
+
+                            <!-- Tipo da categoria -->
+                            <div class="mb-3">
+                                <label for="categoryTipo" class="form-label">
+                                    Tipo
+                                    <span class="text-danger ms-1" aria-hidden="true">*</span>
+                                </label>
+                                <select
+                                    id="categoryTipo"
+                                    v-model="form.tipo"
+                                    class="form-select"
+                                    :class="{ 'is-invalid': errors.tipo }"
+                                    required
+                                    :disabled="isEditing"
+                                    aria-required="true"
+                                    :aria-describedby="errors.tipo ? 'categoryTipoError' : (isEditing ? 'categoryTipoHint' : undefined)"
+                                    :aria-invalid="errors.tipo ? 'true' : undefined"
+                                >
+                                    <option value="" disabled>Selecione o tipo</option>
+                                    <option value="receita">Receita</option>
+                                    <option value="despesa">Despesa</option>
+                                </select>
+                                <div
+                                    v-if="isEditing"
+                                    id="categoryTipoHint"
+                                    class="form-text text-muted"
+                                >
+                                    O tipo não pode ser alterado após a criação.
+                                </div>
+                                <div
+                                    v-if="errors.tipo"
+                                    id="categoryTipoError"
+                                    class="invalid-feedback"
+                                    role="alert"
+                                >
+                                    {{ errors.tipo }}
+                                </div>
+                            </div>
+
+                        </form>
+                    </div>
+
+                    <!-- Rodapé -->
+                    <div class="modal-footer">
+                        <button
+                            type="button"
+                            class="btn btn-secondary"
+                            :disabled="isSubmitting"
+                            @click="close"
+                        >
+                            <i class="bi bi-x-lg me-1" aria-hidden="true"></i>
+                            Cancelar
+                        </button>
+                        <button
+                            type="submit"
+                            form="category-form"
+                            class="btn btn-primary d-flex align-items-center gap-2"
+                            :disabled="isSubmitting"
+                            :aria-busy="isSubmitting"
+                        >
+                            <span
+                                v-if="isSubmitting"
+                                class="spinner-border spinner-border-sm"
+                                role="status"
+                                aria-hidden="true"
+                            ></span>
+                            <i v-else :class="isEditing ? 'bi bi-check-lg' : 'bi bi-plus-lg'" aria-hidden="true"></i>
+                            {{ isEditing ? 'Salvar alterações' : 'Criar categoria' }}
+                        </button>
+                    </div>
+
                 </div>
             </div>
+        </div>
+    `,
+}
+
+// ============================================================
+// SETTINGS VIEW — Configurações da aplicação (com CategoryManager)
+// ============================================================
+
+/**
+ * SettingsView — tela de configurações com gerenciamento de categorias.
+ *
+ * Seções:
+ *  - Categorias: lista todas as categorias (padrão + personalizadas) agrupadas
+ *    por tipo, com suporte à criação, edição e exclusão de categorias personalizadas.
+ *
+ * Req 4.1: categorias padrão imutáveis exibidas com indicação informativa.
+ * Req 4.2–4.4: criação e edição de categorias personalizadas via CategoryForm.
+ * Req 4.5–4.8: exclusão com confirmação e verificação de vínculos.
+ * Req 4.9: impedir edição/exclusão de categorias padrão.
+ * Req 4.10: lista agrupada por tipo, padrão primeiro, personalizadas em ordem alfabética.
+ */
+const SettingsView = {
+    components: { CategoryForm },
+
+    setup() {
+        /** Referência ao componente CategoryForm para chamar open() */
+        const categoryFormRef = ref(null)
+
+        /** Categoria sendo editada; null quando o modal está em modo criação */
+        const editingCategory = ref(null)
+
+        /**
+         * Todas as categorias agrupadas por tipo.
+         * Dentro de cada tipo: padrão primeiro (alfabético), depois personalizadas (alfabético).
+         * Req 4.10
+         */
+        const categoriasPorTipo = computed(() => {
+            const allCategories = [...CATEGORIAS_PADRAO, ...store.data.categories]
+
+            function sortedByType(tipo) {
+                const padrao = CATEGORIAS_PADRAO
+                    .filter(c => c.tipo === tipo)
+                    .slice()
+                    .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))
+
+                const custom = store.data.categories
+                    .filter(c => c.tipo === tipo)
+                    .slice()
+                    .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))
+
+                return [...padrao, ...custom]
+            }
+
+            return {
+                receitas: sortedByType('receita'),
+                despesas: sortedByType('despesa'),
+            }
+        })
+
+        /**
+         * Abre o CategoryForm em modo criação.
+         * Req 4.2: formulário de nova categoria.
+         */
+        function onNewCategory() {
+            editingCategory.value = null
+            categoryFormRef.value?.open()
+        }
+
+        /**
+         * Abre o CategoryForm em modo edição com a categoria selecionada.
+         * Req 4.4: editar nome de categoria personalizada.
+         * @param {Object} category — Categoria a ser editada.
+         */
+        function onEditCategory(category) {
+            editingCategory.value = category
+            categoryFormRef.value?.open()
+        }
+
+        /**
+         * Limpa o estado de edição quando o modal é fechado.
+         */
+        function onFormClose() {
+            editingCategory.value = null
+        }
+
+        /**
+         * Exibe confirmação e exclui a categoria personalizada se não houver vínculos.
+         *
+         * Fluxo:
+         * 1. Exibe ConfirmDialog (Req 4.5).
+         * 2. Se cancelado: fecha sem alterações (Req 4.8).
+         * 3. Conta transações e orçamentos vinculados.
+         * 4. Se houver vínculos: bloqueia exclusão com mensagem informativa (Req 4.7).
+         * 5. Se não houver vínculos: remove do store (Req 4.6).
+         *
+         * Req 4.5–4.8: fluxo completo de exclusão com verificação de vínculos.
+         *
+         * @param {Object} category — Categoria personalizada a ser excluída.
+         */
+        async function onDeleteCategory(category) {
+            const confirmed = await NotificationService.confirm(
+                `Tem certeza que deseja excluir a categoria "${category.nome}"? Esta ação não pode ser desfeita.`,
+                'Excluir Categoria'
+            )
+
+            // Req 4.8: usuário cancelou — fecha sem alterações
+            if (!confirmed) return
+
+            // Conta registros vinculados (Req 4.7)
+            const linkedTransactions = store.data.transactions.filter(
+                t => t.categoriaId === category.id
+            ).length
+            const linkedBudgets = store.data.budgets.filter(
+                b => b.categoriaId === category.id
+            ).length
+
+            if (linkedTransactions > 0 || linkedBudgets > 0) {
+                // Req 4.7: bloquear exclusão e informar quantidade de vínculos
+                const parts = []
+                if (linkedTransactions > 0) {
+                    parts.push(`${linkedTransactions} transação(ões)`)
+                }
+                if (linkedBudgets > 0) {
+                    parts.push(`${linkedBudgets} orçamento(s)`)
+                }
+                NotificationService.error(
+                    `Não é possível excluir: existem ${parts.join(' e ')} vinculados a esta categoria.`
+                )
+                return
+            }
+
+            // Req 4.6: remover categoria sem vínculos
+            store.data.categories = store.data.categories.filter(c => c.id !== category.id)
+            scheduleAutoSave()
+            NotificationService.success(`Categoria "${category.nome}" removida com sucesso.`)
+        }
+
+        return {
+            categoryFormRef,
+            editingCategory,
+            categoriasPorTipo,
+            onNewCategory,
+            onEditCategory,
+            onFormClose,
+            onDeleteCategory,
+        }
+    },
+
+    template: `
+        <div class="container py-4">
+
+            <!-- Cabeçalho da página -->
+            <div class="mb-4">
+                <h2 class="mb-0 fw-bold d-flex align-items-center gap-2">
+                    <i class="bi bi-gear text-primary" aria-hidden="true"></i>
+                    Configurações
+                </h2>
+                <p class="text-muted small mb-0 mt-1">Gerencie as categorias da sua aplicação.</p>
+            </div>
+
+            <!-- Seção: Categorias -->
+            <section aria-labelledby="categoriesHeading">
+                <div class="card shadow-sm border-0">
+                    <div class="card-header bg-white d-flex align-items-center justify-content-between py-3">
+                        <h3 id="categoriesHeading" class="h5 mb-0 d-flex align-items-center gap-2">
+                            <i class="bi bi-tags text-primary" aria-hidden="true"></i>
+                            Categorias
+                        </h3>
+                        <button
+                            class="btn btn-primary btn-sm d-flex align-items-center gap-2"
+                            @click="onNewCategory"
+                            aria-label="Adicionar nova categoria personalizada"
+                        >
+                            <i class="bi bi-plus-circle" aria-hidden="true"></i>
+                            Nova Categoria
+                        </button>
+                    </div>
+
+                    <div class="card-body p-0">
+                        <div class="row g-0">
+
+                            <!-- Receitas -->
+                            <div class="col-12 col-lg-6 border-end">
+                                <div class="p-3 border-bottom bg-light">
+                                    <h4 class="h6 mb-0 d-flex align-items-center gap-2 text-success">
+                                        <i class="bi bi-arrow-up-circle-fill" aria-hidden="true"></i>
+                                        Receitas
+                                        <span class="badge bg-success rounded-pill ms-1">{{ categoriasPorTipo.receitas.length }}</span>
+                                    </h4>
+                                </div>
+                                <ul class="list-group list-group-flush" role="list" aria-label="Categorias de receita">
+                                    <li
+                                        v-for="cat in categoriasPorTipo.receitas"
+                                        :key="cat.id"
+                                        class="list-group-item d-flex align-items-center justify-content-between py-2 px-3"
+                                        role="listitem"
+                                    >
+                                        <div class="d-flex align-items-center gap-2">
+                                            <i
+                                                class="bi flex-shrink-0"
+                                                :class="cat.isPadrao ? 'bi-shield-fill-check text-muted' : 'bi-tag text-success'"
+                                                :title="cat.isPadrao ? 'Categoria padrão' : 'Categoria personalizada'"
+                                                aria-hidden="true"
+                                            ></i>
+                                            <span class="fw-medium">{{ cat.nome }}</span>
+                                            <span
+                                                v-if="cat.isPadrao"
+                                                class="badge bg-secondary rounded-pill small"
+                                                title="Categoria padrão — não pode ser editada ou excluída"
+                                            >
+                                                padrão
+                                            </span>
+                                        </div>
+
+                                        <!-- Ações para categorias personalizadas -->
+                                        <div v-if="!cat.isPadrao" class="d-flex gap-1">
+                                            <button
+                                                class="btn btn-sm btn-outline-secondary"
+                                                :aria-label="'Editar categoria ' + cat.nome"
+                                                :title="'Editar ' + cat.nome"
+                                                @click="onEditCategory(cat)"
+                                            >
+                                                <i class="bi bi-pencil" aria-hidden="true"></i>
+                                            </button>
+                                            <button
+                                                class="btn btn-sm btn-outline-danger"
+                                                :aria-label="'Excluir categoria ' + cat.nome"
+                                                :title="'Excluir ' + cat.nome"
+                                                @click="onDeleteCategory(cat)"
+                                            >
+                                                <i class="bi bi-trash" aria-hidden="true"></i>
+                                            </button>
+                                        </div>
+
+                                        <!-- Indicador para categorias padrão — Req 4.9 -->
+                                        <div v-else class="text-muted small fst-italic d-none d-sm-block">
+                                            Imutável
+                                        </div>
+                                    </li>
+
+                                    <li v-if="categoriasPorTipo.receitas.length === 0" class="list-group-item text-muted small py-3 text-center">
+                                        Nenhuma categoria de receita.
+                                    </li>
+                                </ul>
+                            </div>
+
+                            <!-- Despesas -->
+                            <div class="col-12 col-lg-6">
+                                <div class="p-3 border-bottom bg-light">
+                                    <h4 class="h6 mb-0 d-flex align-items-center gap-2 text-danger">
+                                        <i class="bi bi-arrow-down-circle-fill" aria-hidden="true"></i>
+                                        Despesas
+                                        <span class="badge bg-danger rounded-pill ms-1">{{ categoriasPorTipo.despesas.length }}</span>
+                                    </h4>
+                                </div>
+                                <ul class="list-group list-group-flush" role="list" aria-label="Categorias de despesa">
+                                    <li
+                                        v-for="cat in categoriasPorTipo.despesas"
+                                        :key="cat.id"
+                                        class="list-group-item d-flex align-items-center justify-content-between py-2 px-3"
+                                        role="listitem"
+                                    >
+                                        <div class="d-flex align-items-center gap-2">
+                                            <i
+                                                class="bi flex-shrink-0"
+                                                :class="cat.isPadrao ? 'bi-shield-fill-check text-muted' : 'bi-tag text-danger'"
+                                                :title="cat.isPadrao ? 'Categoria padrão' : 'Categoria personalizada'"
+                                                aria-hidden="true"
+                                            ></i>
+                                            <span class="fw-medium">{{ cat.nome }}</span>
+                                            <span
+                                                v-if="cat.isPadrao"
+                                                class="badge bg-secondary rounded-pill small"
+                                                title="Categoria padrão — não pode ser editada ou excluída"
+                                            >
+                                                padrão
+                                            </span>
+                                        </div>
+
+                                        <!-- Ações para categorias personalizadas -->
+                                        <div v-if="!cat.isPadrao" class="d-flex gap-1">
+                                            <button
+                                                class="btn btn-sm btn-outline-secondary"
+                                                :aria-label="'Editar categoria ' + cat.nome"
+                                                :title="'Editar ' + cat.nome"
+                                                @click="onEditCategory(cat)"
+                                            >
+                                                <i class="bi bi-pencil" aria-hidden="true"></i>
+                                            </button>
+                                            <button
+                                                class="btn btn-sm btn-outline-danger"
+                                                :aria-label="'Excluir categoria ' + cat.nome"
+                                                :title="'Excluir ' + cat.nome"
+                                                @click="onDeleteCategory(cat)"
+                                            >
+                                                <i class="bi bi-trash" aria-hidden="true"></i>
+                                            </button>
+                                        </div>
+
+                                        <!-- Indicador para categorias padrão — Req 4.9 -->
+                                        <div v-else class="text-muted small fst-italic d-none d-sm-block">
+                                            Imutável
+                                        </div>
+                                    </li>
+
+                                    <li v-if="categoriasPorTipo.despesas.length === 0" class="list-group-item text-muted small py-3 text-center">
+                                        Nenhuma categoria de despesa.
+                                    </li>
+                                </ul>
+                            </div>
+
+                        </div>
+                    </div>
+
+                    <!-- Nota informativa sobre categorias padrão — Req 4.9 -->
+                    <div class="card-footer bg-white border-top text-muted small py-2 px-3">
+                        <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
+                        Categorias marcadas como <strong>padrão</strong> são imutáveis e não podem ser editadas ou excluídas.
+                    </div>
+                </div>
+            </section>
+
+            <!-- Modal de criação/edição de categoria -->
+            <category-form
+                ref="categoryFormRef"
+                :editing-category="editingCategory"
+                @close="onFormClose"
+            />
+
         </div>
     `,
 }
@@ -2342,6 +7398,13 @@ const app = createApp(App)
 // Uso: <currency-input v-model="valor" label="Valor" /> e <date-input v-model="data" label="Data" />
 app.component('CurrencyInput', CurrencyInput)
 app.component('DateInput', DateInput)
+// Registra modais de formulário globalmente
+app.component('AccountForm', AccountForm)
+app.component('BudgetForm', BudgetForm)
+app.component('CardForm', CardForm)
+app.component('CategoryForm', CategoryForm)
+app.component('InvoicePaymentModal', InvoicePaymentModal)
+app.component('TransactionForm', TransactionForm)
 // Uso: <chart-wrapper type="bar" :data="chartData" :options="chartOptions" />
 app.component('ChartWrapper', ChartWrapper)
 
