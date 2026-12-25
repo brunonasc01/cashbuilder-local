@@ -1,5 +1,5 @@
 import { store } from '../store.js'
-import { getLast12Months, formatMonthLabel } from '../utils.js'
+import { getLast12Months, formatMonthLabel, isPagamentoFatura } from '../utils.js'
 import { CATEGORIAS_PADRAO } from '../constants.js'
 
 /**
@@ -198,8 +198,9 @@ export const CalculationService = {
             .filter(t => t.tipo === 'receita')
             .reduce((sum, t) => sum + t.valor, 0)
 
+        // Pagamentos de fatura não são despesa nova: os gastos já constam nas transações do cartão (Req 10.5)
         const expense = periodTxs
-            .filter(t => t.tipo === 'despesa')
+            .filter(t => t.tipo === 'despesa' && !isPagamentoFatura(t))
             .reduce((sum, t) => sum + t.valor, 0)
 
         return { income, expense, net: income - expense }
@@ -226,6 +227,7 @@ export const CalculationService = {
         return transactions
             .filter(t => {
                 if (t.categoriaId !== categoryId) return false
+                if (isPagamentoFatura(t)) return false // Req 10.5
                 const txDate = new Date(t.data)
                 return txDate.getMonth() + 1 === month && txDate.getFullYear() === year
             })
@@ -302,7 +304,7 @@ export const CalculationService = {
      */
     getExpensesByCategory(transactions, month, year) {
         const periodTxs = this.getTransactionsByPeriod(transactions, month, year)
-        const expenseTxs = periodTxs.filter(t => t.tipo === 'despesa')
+        const expenseTxs = periodTxs.filter(t => t.tipo === 'despesa' && !isPagamentoFatura(t)) // Req 10.5
 
         // Agrupa por categoria
         const totalsMap = expenseTxs.reduce((map, t) => {

@@ -1,6 +1,7 @@
 import { store } from './store.js'
 import { FileSystemService } from './services/FileSystemService.js'
 import { NotificationService } from './services/NotificationService.js'
+import { todayISO } from './utils.js'
 
 /**
  * Timer de debounce para o auto-save.
@@ -68,7 +69,11 @@ function getCardName(cardId) {
 
 /**
  * Efetivar todas as transações pendentes do cartão no período e registra
- * uma despesa na conta bancária de débito com o valor pago.
+ * o pagamento na conta bancária de débito com o valor pago.
+ *
+ * O pagamento é gravado como despesa efetivada da conta (reduz o saldo), marcado com
+ * `pagamentoFatura: true`. Essa marcação o exclui dos totais de despesa, relatórios,
+ * gráficos e orçamentos, evitando contar duas vezes os gastos já lançados no cartão.
  *
  * Fluxo:
  * 1. Marca todas as transações pendentes do cartão no período como 'efetivada'.
@@ -110,12 +115,14 @@ export function payCardInvoice(cardId, period, paymentAccountId, amountPaid) {
         id: crypto.randomUUID(),
         descricao: `Pagamento fatura ${cardNome} ${periodoLabel}`,
         valor: amountPaid,
-        data: new Date().toISOString().split('T')[0],
+        data: todayISO(),
         tipo: 'despesa',
         categoriaId: 'cat-outros-desp',
         origemTipo: 'conta',
         origemId: paymentAccountId,
         status: 'efetivada',
+        pagamentoFatura: true,
+        cartaoPagoId: cardId,
         criadoEm: now,
         atualizadoEm: now,
     }

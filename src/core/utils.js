@@ -80,3 +80,35 @@ export function formatMonthLabel(mes, ano) {
     if (mes < 1 || mes > 12) return ''
     return `${MESES_ABREV[mes - 1]}/${ano}`
 }
+
+/**
+ * Retorna a data local de hoje no formato YYYY-MM-DD.
+ *
+ * Não usar `new Date().toISOString().split('T')[0]`: toISOString converte para UTC,
+ * e no fuso GMT-3 isso registra o dia seguinte a partir das 21h.
+ *
+ * @returns {string} Ex.: "2024-01-15"
+ */
+export function todayISO() {
+    const d = new Date()
+    const month = String(d.getMonth() + 1).padStart(2, '0')
+    const day = String(d.getDate()).padStart(2, '0')
+    return `${d.getFullYear()}-${month}-${day}`
+}
+
+/**
+ * Indica se a transação é um pagamento de fatura de cartão de crédito.
+ *
+ * O pagamento de fatura é uma movimentação interna: reduz o saldo da conta de débito,
+ * mas não é uma nova despesa, pois os gastos já foram contabilizados nas transações
+ * do cartão. Por isso fica fora dos totais de despesa do período, dos relatórios,
+ * dos gráficos e do valor realizado dos orçamentos.
+ *
+ * Req 10.5.
+ *
+ * @param {Object} transaction
+ * @returns {boolean}
+ */
+export function isPagamentoFatura(transaction) {
+    return transaction?.pagamentoFatura === true
+}

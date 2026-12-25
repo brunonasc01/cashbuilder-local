@@ -1,6 +1,6 @@
 export { CATEGORIAS_PADRAO, ROUTES, PROTECTED_ROUTES } from './constants.js'
 export { store } from './store.js'
-export { formatCurrency, formatDate, parseDate, MESES_ABREV, getLast12Months, formatMonthLabel } from './utils.js'
+export { formatCurrency, formatDate, parseDate, MESES_ABREV, getLast12Months, formatMonthLabel, todayISO, isPagamentoFatura } from './utils.js'
 export { Router } from './router.js'
 export { scheduleAutoSave, payCardInvoice } from './helpers.js'
 export { FileSystemService } from './services/FileSystemService.js'

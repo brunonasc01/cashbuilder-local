@@ -1,5 +1,5 @@
 import { reactive, ref, computed, watch, onMounted } from '../../core/vue.js'
-import { store, NotificationService, ValidationService, CalculationService, formatCurrency, formatDate, CATEGORIAS_PADRAO, scheduleAutoSave } from '../../core/index.js'
+import { store, NotificationService, ValidationService, CalculationService, formatCurrency, formatDate, CATEGORIAS_PADRAO, scheduleAutoSave, isPagamentoFatura, todayISO } from '../../core/index.js'
 
 /**
  * TransactionForm — modal Bootstrap 5 para criação e edição de Transações.
@@ -129,10 +129,9 @@ const TransactionForm = {
                 form.status = tx.status ?? 'pendente'
             } else {
                 // Defaults para nova transação
-                const today = new Date()
                 form.descricao = ''
                 form.valor = null
-                form.data = today.toISOString().split('T')[0]
+                form.data = todayISO() // data local; toISOString() é UTC e em GMT-3 sugere o dia seguinte após 21h
                 form.tipo = ''
                 form.categoriaId = ''
                 form.origemTipo = 'conta'
@@ -263,7 +262,13 @@ const TransactionForm = {
                          * Obs.: Quando `origemTipo` muda para 'cartao', `payload.status` já é forçado
                          * para 'pendente' (Req 10.2), garantindo consistência de status.
                          */
+                        // Preserva a marcação de pagamento de fatura enquanto continuar sendo
+                        // uma despesa de conta; sem ela o pagamento voltaria a contar como despesa (Req 10.5)
+                        const original = props.editingTransaction
+                        const manterPagamento = isPagamentoFatura(original) &&
+                            payload.tipo === 'despesa' && payload.origemTipo === 'conta'
                         store.data.transactions[index] = {
+                            ...(manterPagamento ? { pagamentoFatura: true, cartaoPagoId: original.cartaoPagoId } : {}),
                             id: props.editingTransaction.id,
                             criadoEm: props.editingTransaction.criadoEm,
                             descricao: payload.descricao,

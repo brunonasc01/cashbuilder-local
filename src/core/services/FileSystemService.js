@@ -103,7 +103,33 @@ export const FileSystemService = {
             throw new Error(`SCHEMA_INVALID: ${validation.message}`)
         }
 
+        this._migrarPagamentosDeFatura(parsed)
         return parsed
+    },
+
+    /**
+     * Marca com `pagamentoFatura: true` os pagamentos de fatura gravados antes dessa marcação existir.
+     *
+     * Versões anteriores registravam o pagamento como despesa comum em "Outros", o que contava
+     * em dobro os gastos do cartão. O registro antigo é reconhecido pela forma exata que
+     * payCardInvoice gerava: despesa de conta, categoria cat-outros-desp e descrição
+     * "Pagamento fatura <cartão> <MM/AAAA>". A marcação é gravada no próximo salvamento.
+     *
+     * Req 10.5.
+     *
+     * @param {Object} data — Dados já validados do arquivo (alterados no lugar).
+     */
+    _migrarPagamentosDeFatura(data) {
+        for (const t of data.transactions) {
+            if (t.pagamentoFatura === true) continue
+            const legado = t.tipo === 'despesa' && t.origemTipo === 'conta' &&
+                t.categoriaId === 'cat-outros-desp' &&
+                typeof t.descricao === 'string' && /^Pagamento fatura .+ \d{2}\/\d{4}$/.test(t.descricao)
+            if (!legado) continue
+            t.pagamentoFatura = true
+            const card = data.cards.find(c => t.descricao === `Pagamento fatura ${c.nome} ${t.descricao.slice(-7)}`)
+            if (card) t.cartaoPagoId = card.id
+        }
     },
 
     /**

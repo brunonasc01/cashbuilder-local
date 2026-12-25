@@ -1,5 +1,5 @@
 import { ref, computed } from '../../core/vue.js'
-import { store, CalculationService, formatCurrency, CATEGORIAS_PADRAO } from '../../core/index.js'
+import { store, CalculationService, formatCurrency, CATEGORIAS_PADRAO, isPagamentoFatura } from '../../core/index.js'
 
 const ReportsView = {
     setup() {
@@ -68,6 +68,8 @@ const ReportsView = {
             const despesasMap = {}
 
             txs.forEach(t => {
+                // Pagamento de fatura não é despesa nova (Req 10.5)
+                if (isPagamentoFatura(t)) return
                 const cat = todasCategorias.value.find(c => c.id === t.categoriaId)
                 const catNome = cat ? cat.nome : 'Sem categoria'
                 if (t.tipo === 'receita') {

@@ -1,5 +1,5 @@
 import { ref, computed, watch } from '../../core/vue.js'
-import { store, NotificationService, CalculationService, formatCurrency, formatDate, CATEGORIAS_PADRAO, scheduleAutoSave } from '../../core/index.js'
+import { store, NotificationService, CalculationService, formatCurrency, formatDate, CATEGORIAS_PADRAO, scheduleAutoSave, isPagamentoFatura } from '../../core/index.js'
 
 /**
  * TransactionsView — listagem de transações com filtros e resumo financeiro.
@@ -140,8 +140,9 @@ const TransactionsView = {
             const totalReceitas = txs
                 .filter(t => t.tipo === 'receita')
                 .reduce((sum, t) => sum + t.valor, 0)
+            // Pagamentos de fatura ficam fora: os gastos já constam nas transações do cartão (Req 10.5)
             const totalDespesas = txs
-                .filter(t => t.tipo === 'despesa')
+                .filter(t => t.tipo === 'despesa' && !isPagamentoFatura(t))
                 .reduce((sum, t) => sum + t.valor, 0)
             return {
                 receitas: totalReceitas,
@@ -675,8 +676,8 @@ const TransactionsView = {
                         style="width:130px"
                     >
                         <i class="bi bi-tag" aria-hidden="true"></i>
-                        <span class="text-truncate" :title="getNomeCategoria(tx.categoriaId)">
-                            {{ getNomeCategoria(tx.categoriaId) }}
+                        <span class="text-truncate" :title="tx.pagamentoFatura ? 'Pagamento de fatura (não conta como despesa)' : getNomeCategoria(tx.categoriaId)">
+                            {{ tx.pagamentoFatura ? 'Pagamento de fatura' : getNomeCategoria(tx.categoriaId) }}
                         </span>
                     </div>
 
