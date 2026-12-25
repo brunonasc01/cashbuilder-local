@@ -41,18 +41,57 @@ curl -o libs/chart.umd.min.js https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart
 
 ## Estrutura do projeto
 
+O código está organizado por área funcional, com um pacote separado para os arquivos
+base do sistema (`src/core/`). Cada área tem sua própria pasta em `src/features/`.
+
 ```
 cashbuilder/
-├── index.html              # Ponto de entrada único da SPA
-├── app.js                  # Módulo principal (store, serviços, componentes, roteador)
+├── index.html              # Ponto de entrada da SPA (carrega app.js)
+├── app.js                  # Bootstrap: createApp + registro global de componentes + mount
 ├── README.md               # Este arquivo
-└── libs/
-    ├── vue.esm-browser.js  # Vue 3 — ES Module para browser
-    ├── bootstrap.min.css   # Bootstrap 5 CSS
-    ├── bootstrap.bundle.min.js  # Bootstrap 5 JS (inclui Popper)
-    ├── bootstrap-icons.css # Bootstrap Icons CSS
-    └── chart.umd.min.js    # Chart.js 4 UMD
+├── libs/                   # Bibliotecas de terceiros (Vue, Bootstrap, Chart.js)
+└── src/
+    ├── App.js              # Componente raiz (NavBar + RouterView + ToastContainer + ConfirmDialog)
+    ├── core/               # Pacote base do sistema (infraestrutura compartilhada)
+    │   ├── vue.js          # Re-exporta as APIs do Vue a partir de libs/vue.esm-browser.js
+    │   ├── constants.js    # CATEGORIAS_PADRAO, ROUTES, PROTECTED_ROUTES
+    │   ├── store.js        # store (estado global reativo)
+    │   ├── utils.js        # formatCurrency, formatDate, parseDate, getLast12Months, formatMonthLabel, MESES_ABREV
+    │   ├── router.js       # Router (roteador hash-based)
+    │   ├── helpers.js      # scheduleAutoSave, payCardInvoice (e helpers internos)
+    │   ├── index.js        # Barrel: re-exporta os símbolos do pacote base
+    │   └── services/
+    │       ├── FileSystemService.js
+    │       ├── NotificationService.js
+    │       ├── ValidationService.js
+    │       └── CalculationService.js
+    ├── components/         # Componentes de UI compartilhados
+    │   ├── NavBar.js
+    │   ├── RouterView.js
+    │   ├── ToastContainer.js
+    │   ├── ConfirmDialog.js
+    │   ├── CurrencyInput.js
+    │   ├── DateInput.js
+    │   └── ChartWrapper.js
+    ├── views/              # Views gerais (não atreladas a uma área específica)
+    │   ├── WelcomeView.js
+    │   └── DashboardView.js
+    └── features/           # Áreas funcionais (cada uma com sua própria pasta)
+        ├── contas/         # Contas        → AccountsView, AccountForm
+        ├── cartoes/        # Cartões       → CardsView, CardForm, InvoicePaymentModal
+        ├── transacoes/     # Transações    → TransactionsView, TransactionForm
+        ├── orcamento/      # Orçamento     → BudgetView, BudgetForm
+        ├── relatorios/     # Relatórios    → ReportsView
+        └── configuracao/   # Configuração  → SettingsView, CategoryForm
 ```
+
+### Como os arquivos são carregados
+
+- `index.html` carrega `app.js` como módulo ES (`<script type="module">`).
+- `app.js` importa `App` e todos os componentes/views/forms, registra-os globalmente
+  (necessário porque o `RouterView` resolve as views por nome) e monta a aplicação.
+- Os demais módulos importam do pacote base (`src/core/`) e das APIs do Vue
+  (`src/core/vue.js`), garantindo que tudo seja carregado em conjunto ao subir a app.
 
 ---
 
