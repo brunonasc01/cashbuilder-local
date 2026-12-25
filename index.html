@@ -339,6 +339,7 @@ tfoot td { font-weight: 700; border-bottom: 0; }
 
 @media (max-width: 720px) {
   .table-wrap { margin: 0 -14px; }
+  .tx-table, .tx-table tbody { display: block; }
   .tx-table thead, .tx-table .c-date, .tx-table .c-cat, .tx-table .c-orig { display: none; }
   .tx-table tr { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
   .tx-table td { border: 0; padding: 0 !important; }
@@ -348,6 +349,10 @@ tfoot td { font-weight: 700; border-bottom: 0; }
   .tx-table tfoot tr { justify-content: space-between; }
   .m-only { display: inline; }
   .card { padding: 16px; }
+}
+@media (max-width: 480px) {
+  .toolbar .seg { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
+  .toolbar .seg button { justify-content: center; }
 }
 
 /* ==========================================================================
@@ -554,6 +559,11 @@ dialog.expanded { width: min(980px, calc(100vw - 24px)); }
 .layer strong { display: block; }
 .layer p { margin: 2px 0 8px; font-size: .84rem; color: var(--text-2); }
 .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 480px) {
+  .pay-list li { flex-wrap: wrap; }
+  .pay-list li .grow { order: -1; flex-basis: 100%; }
+  .pay-list li .num:not(.small) { margin-left: auto; }
+}
 </style>
 </head>
 <body>
@@ -586,6 +596,7 @@ dialog.expanded { width: min(980px, calc(100vw - 24px)); }
     <div class="side-foot">
       <div class="store-card" id="store-card" aria-live="polite"></div>
       <div class="small muted" style="padding:0 4px">Atalhos: <span class="kbd">D</span> despesa · <span class="kbd">R</span> receita · <span class="kbd">T</span> transferência · <span class="kbd">←</span><span class="kbd">→</span> mês · <span class="kbd">Ctrl</span>+<span class="kbd">Z</span> desfazer</div>
+      <div class="small muted" id="app-version" style="padding:0 4px"></div>
     </div>
   </aside>
 
@@ -621,6 +632,7 @@ dialog.expanded { width: min(980px, calc(100vw - 24px)); }
 /* ==========================================================================
    Constants and utilities
    ========================================================================== */
+const APP_VERSION = '1.0.0';
 const STORAGE_KEY = 'cashbuilder:v2';
 const PREFS_KEY = 'cashbuilder:prefs';
 const PAGE_SIZE = 20;
@@ -1068,7 +1080,7 @@ async function parseAny(text) {
     }
   }
   if (raw && Array.isArray(raw.accounts) && Array.isArray(raw.transactions)) {
-    toast('Arquivo do CashBuilder 1.0 detectado e convertido.');
+    toast('Arquivo do app antigo detectado e convertido.');
     return migrateV1(raw);
   }
   return normalizeDb(raw);
@@ -1626,7 +1638,7 @@ VIEWS.ajustes = () => {
         <div class="layer"><span class="ico">📄</span><div><strong>Arquivo no seu computador ${h ? `<span class="badge ${session.needsReconnect ? 'warn' : 'good'}">${session.needsReconnect ? '! Precisa reconectar' : '✓ Vinculado'}</span>` : ''}</strong>
           <p>${FS_SUPPORTED ? (h ? `Gravando em <b>${esc(h.name)}</b> a cada alteração. Coloque-o numa pasta do Drive, OneDrive ou Syncthing para ter cópia em outros lugares.` : 'Vincule um arquivo .json e o app grava nele automaticamente a cada alteração.') : 'Seu navegador não permite gravar arquivos diretamente (use Chrome ou Edge). Use backup manual abaixo.'}</p>
           ${FS_SUPPORTED ? `<div class="btn-row">${h ? `${session.needsReconnect ? '<button class="btn sm primary" data-act="reconnect">Reconectar</button>' : ''}<button class="btn sm" data-act="linkNew">Trocar por novo</button><button class="btn sm ghost" data-act="unlink">Desvincular</button>` : '<button class="btn sm primary" data-act="linkNew">Criar arquivo</button><button class="btn sm" data-act="linkOpen">Abrir arquivo existente</button>'}</div>` : ''}</div></div>
-        <div class="layer"><span class="ico">💾</span><div><strong>Backup manual</strong><p>Baixe uma cópia ou importe um backup. Aceita também o arquivo do CashBuilder 1.0 (versão Vue).</p>
+        <div class="layer"><span class="ico">💾</span><div><strong>Backup manual</strong><p>Baixe uma cópia ou importe um backup. Aceita também o arquivo do app antigo (versão Vue).</p>
           <div class="btn-row"><button class="btn sm" data-act="export">Baixar backup</button><button class="btn sm" data-act="import">Importar</button></div></div></div>
         <div class="layer"><span class="ico">🔒</span><div><strong>Proteção por senha ${session.key ? '<span class="badge good">✓ Ativa</span>' : ''}</strong>
           <p>Criptografa o arquivo, o backup e a cópia do navegador com AES-256. Se esquecer a senha, não há como recuperar.</p>
@@ -1645,7 +1657,7 @@ VIEWS.ajustes = () => {
         <button class="btn danger" data-act="wipe">Apagar tudo</button>
       </div>
       <p class="small muted" style="margin-top:16px">Atalhos: <span class="kbd">D</span> nova despesa · <span class="kbd">R</span> nova receita · <span class="kbd">T</span> transferência · <span class="kbd">←</span> <span class="kbd">→</span> trocar mês · <span class="kbd">/</span> buscar · <span class="kbd">Ctrl</span>+<span class="kbd">Z</span> desfazer.</p>
-      <p class="small muted">Schema v${db.meta.schema} · atualizado em ${new Date(db.meta.atualizadoEm).toLocaleString('pt-BR')}</p>
+      <p class="small muted"><strong>CashBuilder v${APP_VERSION}</strong> · dados no schema ${db.meta.schema} · atualizado em ${new Date(db.meta.atualizadoEm).toLocaleString('pt-BR')}</p>
     </section>
   </div>`;
 };
@@ -2342,6 +2354,7 @@ async function unlockScreen(env) {
 
 (async function boot() {
   applyTheme();
+  $('#app-version').textContent = `CashBuilder v${APP_VERSION}`;
   updateStatus();
   const stored = localStorage.getItem(STORAGE_KEY);
   if (stored) {

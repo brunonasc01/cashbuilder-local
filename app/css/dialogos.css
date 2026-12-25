@@ -102,3 +102,8 @@ dialog.expanded { width: min(980px, calc(100vw - 24px)); }
 .layer strong { display: block; }
 .layer p { margin: 2px 0 8px; font-size: .84rem; color: var(--text-2); }
 .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 480px) {
+  .pay-list li { flex-wrap: wrap; }
+  .pay-list li .grow { order: -1; flex-basis: 100%; }
+  .pay-list li .num:not(.small) { margin-left: auto; }
+}

@@ -1,6 +1,7 @@
 /* ==========================================================================
    Constants and utilities
    ========================================================================== */
+const APP_VERSION = '1.0.0';
 const STORAGE_KEY = 'cashbuilder:v2';
 const PREFS_KEY = 'cashbuilder:prefs';
 const PAGE_SIZE = 20;

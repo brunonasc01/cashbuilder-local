@@ -37,6 +37,7 @@ tfoot td { font-weight: 700; border-bottom: 0; }
 
 @media (max-width: 720px) {
   .table-wrap { margin: 0 -14px; }
+  .tx-table, .tx-table tbody { display: block; }
   .tx-table thead, .tx-table .c-date, .tx-table .c-cat, .tx-table .c-orig { display: none; }
   .tx-table tr { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
   .tx-table td { border: 0; padding: 0 !important; }
@@ -46,4 +47,8 @@ tfoot td { font-weight: 700; border-bottom: 0; }
   .tx-table tfoot tr { justify-content: space-between; }
   .m-only { display: inline; }
   .card { padding: 16px; }
+}
+@media (max-width: 480px) {
+  .toolbar .seg { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
+  .toolbar .seg button { justify-content: center; }
 }

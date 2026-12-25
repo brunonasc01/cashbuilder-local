@@ -15,7 +15,7 @@ VIEWS.ajustes = () => {
         <div class="layer"><span class="ico">📄</span><div><strong>Arquivo no seu computador ${h ? `<span class="badge ${session.needsReconnect ? 'warn' : 'good'}">${session.needsReconnect ? '! Precisa reconectar' : '✓ Vinculado'}</span>` : ''}</strong>
           <p>${FS_SUPPORTED ? (h ? `Gravando em <b>${esc(h.name)}</b> a cada alteração. Coloque-o numa pasta do Drive, OneDrive ou Syncthing para ter cópia em outros lugares.` : 'Vincule um arquivo .json e o app grava nele automaticamente a cada alteração.') : 'Seu navegador não permite gravar arquivos diretamente (use Chrome ou Edge). Use backup manual abaixo.'}</p>
           ${FS_SUPPORTED ? `<div class="btn-row">${h ? `${session.needsReconnect ? '<button class="btn sm primary" data-act="reconnect">Reconectar</button>' : ''}<button class="btn sm" data-act="linkNew">Trocar por novo</button><button class="btn sm ghost" data-act="unlink">Desvincular</button>` : '<button class="btn sm primary" data-act="linkNew">Criar arquivo</button><button class="btn sm" data-act="linkOpen">Abrir arquivo existente</button>'}</div>` : ''}</div></div>
-        <div class="layer"><span class="ico">💾</span><div><strong>Backup manual</strong><p>Baixe uma cópia ou importe um backup. Aceita também o arquivo do CashBuilder 1.0 (versão Vue).</p>
+        <div class="layer"><span class="ico">💾</span><div><strong>Backup manual</strong><p>Baixe uma cópia ou importe um backup. Aceita também o arquivo do app antigo (versão Vue).</p>
           <div class="btn-row"><button class="btn sm" data-act="export">Baixar backup</button><button class="btn sm" data-act="import">Importar</button></div></div></div>
         <div class="layer"><span class="ico">🔒</span><div><strong>Proteção por senha ${session.key ? '<span class="badge good">✓ Ativa</span>' : ''}</strong>
           <p>Criptografa o arquivo, o backup e a cópia do navegador com AES-256. Se esquecer a senha, não há como recuperar.</p>
@@ -34,7 +34,7 @@ VIEWS.ajustes = () => {
         <button class="btn danger" data-act="wipe">Apagar tudo</button>
       </div>
       <p class="small muted" style="margin-top:16px">Atalhos: <span class="kbd">D</span> nova despesa · <span class="kbd">R</span> nova receita · <span class="kbd">T</span> transferência · <span class="kbd">←</span> <span class="kbd">→</span> trocar mês · <span class="kbd">/</span> buscar · <span class="kbd">Ctrl</span>+<span class="kbd">Z</span> desfazer.</p>
-      <p class="small muted">Schema v${db.meta.schema} · atualizado em ${new Date(db.meta.atualizadoEm).toLocaleString('pt-BR')}</p>
+      <p class="small muted"><strong>CashBuilder v${APP_VERSION}</strong> · dados no schema ${db.meta.schema} · atualizado em ${new Date(db.meta.atualizadoEm).toLocaleString('pt-BR')}</p>
     </section>
   </div>`;
 };

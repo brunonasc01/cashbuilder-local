@@ -13,6 +13,8 @@ App de finanças pessoais em pt-BR, 100% offline, em JavaScript puro e sem depen
 
 O app Vue antigo e a pasta `prototipo/` foram removidos em 2026-12-25 e existem só no histórico do Git.
 
+**Versão atual: 1.0.0.** Fica em `APP_VERSION` (`js/utils.js`) e aparece no rodapé do menu lateral e em Ajustes. É a versão do app, independente do `meta.schema` dos dados. Ao mudá-la, atualize também esta linha.
+
 ## Mapa de `app/`
 
 Todos os scripts são concatenados em um único `<script>` com escopo global compartilhado: não use `import`/`export` nem repita nomes de topo. A ordem é a do `template.html`.

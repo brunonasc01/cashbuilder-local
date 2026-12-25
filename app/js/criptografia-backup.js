@@ -41,7 +41,7 @@ async function parseAny(text) {
     }
   }
   if (raw && Array.isArray(raw.accounts) && Array.isArray(raw.transactions)) {
-    toast('Arquivo do CashBuilder 1.0 detectado e convertido.');
+    toast('Arquivo do app antigo detectado e convertido.');
     return migrateV1(raw);
   }
   return normalizeDb(raw);

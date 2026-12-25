@@ -31,6 +31,7 @@ async function unlockScreen(env) {
 
 (async function boot() {
   applyTheme();
+  $('#app-version').textContent = `CashBuilder v${APP_VERSION}`;
   updateStatus();
   const stored = localStorage.getItem(STORAGE_KEY);
   if (stored) {
