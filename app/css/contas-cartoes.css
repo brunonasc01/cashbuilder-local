@@ -1,0 +1,44 @@
+/* ==========================================================================
+   Accounts and cards
+   ========================================================================== */
+.acc { display: flex; flex-direction: column; gap: 12px; }
+.acc-top { display: flex; align-items: center; gap: 12px; }
+.acc-top .grow { flex: 1; min-width: 0; }
+.acc .v { font-size: 1.6rem; font-weight: 750; letter-spacing: -.02em; }
+.acc-foot { display: flex; justify-content: space-between; gap: 8px; font-size: .82rem; color: var(--text-3); border-top: 1px dashed var(--line); padding-top: 10px; }
+.add-tile {
+  display: grid; place-items: center; gap: 6px; text-align: center;
+  min-height: 170px; border: 2px dashed var(--line-strong); border-radius: var(--radius);
+  background: transparent; color: var(--text-3); font-weight: 650; cursor: pointer;
+}
+.add-tile:hover { border-color: var(--brand); color: var(--brand); }
+.add-tile .plus { font-size: 1.8rem; line-height: 1; }
+
+.cc-strip { display: flex; gap: 16px; overflow-x: auto; padding: 4px 4px 12px; scroll-snap-type: x mandatory; }
+.cc {
+  all: unset; box-sizing: border-box; cursor: pointer; scroll-snap-align: start;
+  flex: none; width: 280px; aspect-ratio: 1.586; border-radius: 16px; padding: 18px;
+  color: #fff; display: flex; flex-direction: column; justify-content: space-between;
+  background: linear-gradient(135deg, var(--cc), color-mix(in srgb, var(--cc) 55%, #000));
+  box-shadow: 0 10px 24px -10px color-mix(in srgb, var(--cc) 80%, transparent);
+  opacity: .6; transition: opacity .15s, transform .15s;
+}
+.cc[aria-pressed="true"] { opacity: 1; transform: translateY(-2px); outline: 3px solid var(--cc); outline-offset: 3px; }
+.cc:hover { opacity: 1; }
+.cc:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+.cc .chip { width: 34px; height: 26px; border-radius: 6px; background: linear-gradient(135deg, #f4d58d, #c99a3e); }
+.cc .nm { font-weight: 700; font-size: 1.05rem; }
+.cc .lim { font-size: .78rem; opacity: .85; }
+.cc .bar { height: 5px; border-radius: 9px; background: rgb(255 255 255 / .25); overflow: hidden; margin-top: 6px; }
+.cc .bar i { display: block; height: 100%; background: #fff; }
+.cc-add { opacity: 1; background: none; color: var(--text-3); border: 2px dashed var(--line-strong); box-shadow: none; display: grid; place-items: center; font-weight: 650; }
+.cc-add:hover { border-color: var(--brand); color: var(--brand); }
+.fat-tabs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 16px; }
+.fat-tabs button {
+  flex: none; display: grid; gap: 0; text-align: left;
+  padding: 8px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); cursor: pointer;
+}
+.fat-tabs button small { font-size: .72rem; color: var(--text-3); }
+.fat-tabs button[aria-pressed="true"] { border-color: var(--brand); background: var(--brand-soft); }
+.fat-summary { display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 16px; }
+.fat-summary .v { font-size: 1.9rem; font-weight: 750; letter-spacing: -.02em; }

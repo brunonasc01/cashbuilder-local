@@ -1,0 +1,57 @@
+/* ==========================================================================
+   Tokens
+   ========================================================================== */
+:root {
+  color-scheme: light;
+  --bg: #f4f2ec;
+  --surface: #ffffff;
+  --surface-2: #f9f8f4;
+  --line: #e4e0d6;
+  --line-strong: #cfc9bb;
+  --text: #1c1b18;
+  --text-2: #55514a;
+  --text-3: #6b665d;
+  --brand: #0f5b4a;
+  --brand-hover: #0b4a3c;
+  --brand-ink: #ffffff;
+  --brand-soft: #e2eee8;
+  --pos: #0a7339;
+  --neg: #b3261e;
+  --good: #0a7339;  --good-soft: #e1f2e7;
+  --warn: #8f5400;  --warn-soft: #fbeed6;
+  --crit: #b3261e;  --crit-soft: #fbe4e2;
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --grid: #ece8df;
+  --focus: #257de0;
+  --radius: 14px;
+  --radius-sm: 9px;
+  --shadow: 0 1px 2px rgb(30 25 10 / .05), 0 6px 20px rgb(30 25 10 / .05);
+  --font: ui-rounded, "SF Pro Rounded", "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", "SF Mono", Consolas, monospace;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #111312;
+  --surface: #1a1d1b;
+  --surface-2: #202421;
+  --line: #2c312d;
+  --line-strong: #3d443f;
+  --text: #ebeee9;
+  --text-2: #b1b8b2;
+  --text-3: #959d97;
+  --brand: #4fc49b;
+  --brand-hover: #6ad3ad;
+  --brand-ink: #062219;
+  --brand-soft: #1b362d;
+  --pos: #5fd394;
+  --neg: #ff8a80;
+  --good: #5fd394;  --good-soft: #17301f;
+  --warn: #f0b45a;  --warn-soft: #36290f;
+  --crit: #ff8a80;  --crit-soft: #3a1d1b;
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --grid: #262b27;
+  --focus: #6fb0ff;
+  --shadow: 0 1px 2px rgb(0 0 0 / .3);
+}

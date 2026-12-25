@@ -1,0 +1,12 @@
+/* ==========================================================================
+   Budget
+   ========================================================================== */
+.bud { display: grid; grid-template-columns: minmax(160px, 1.3fr) 130px minmax(140px, 2fr) 120px; gap: 16px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.bud:last-child { border-bottom: 0; }
+.bud .input { min-height: 36px; text-align: right; font-variant-numeric: tabular-nums; }
+.bud-meta { display: flex; justify-content: space-between; font-size: .78rem; color: var(--text-3); margin-top: 5px; }
+@media (max-width: 720px) {
+  .bud { grid-template-columns: 1fr 110px; }
+  .bud > :nth-child(3) { grid-column: 1 / -1; }
+  .bud > :nth-child(4) { display: none; }
+}
