@@ -1,0 +1,33 @@
+- Na criacao de conta, o saldo inicial pode ser zero
+
+- Na data de transacao, criar um modal de data
+
+- Transacoes no dia 01 aparecem no mes anterior
+
+- Ao inves do botao nova transacao, ter um para cadastro de despesa e outro de receita
+
+- Ao inves do combo status, troque por um check box, com padrao pago (checked)
+
+- Possibilitar que uma despesa seja fixa ou recorrente
+
+- Na lista de transacoes permitir ordenar por qualquer coluna
+
+- Permitir criar tags para despesas
+
+- Corrigir o fuso horario dos registros para GMT-3
+
+- Na Lista de transacoes, incluir a coluna Banco e corrigir a Categoria, que está encima da Coluna Banco
+
+- Adicionar paginacao nos registros de transacao
+
+- Poder exibir as transacoes por despesas ou receitas
+
+- Criar interface do cartao para listar e permitir lançar novas transacoes
+
+- Permitir criar transacoes parceladas (no cartao) ou repetiveis x vezes (como despesa)
+
+- Permitir escolher em qual fatura irá a despesa do cartao
+
+- Quando edita uma transacao do tipo credito, o combo vem sem preenchimento
+
+- Permitir definir icons para as despesas e receitas
