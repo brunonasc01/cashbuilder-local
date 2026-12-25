@@ -1,0 +1,45 @@
+# ---------------------------------------------------------------
+# Dados financeiros pessoais: nunca versionar
+# Nomes sugeridos pelo próprio CashBuilder ao salvar/exportar.
+# ---------------------------------------------------------------
+cashbuilder-dados*.json
+cashbuilder-data*.json
+cashbuilder-backup-*.json
+cashbuilder-lancamentos-*.csv
+# Pasta livre para guardar dados reais e backups localmente
+dados/
+backups/
+
+# ---------------------------------------------------------------
+# Editores e IDEs
+# ---------------------------------------------------------------
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.code-workspace
+*.swp
+*~
+
+# ---------------------------------------------------------------
+# Sistema operacional
+# ---------------------------------------------------------------
+.DS_Store
+Thumbs.db
+desktop.ini
+$RECYCLE.BIN/
+
+# ---------------------------------------------------------------
+# Node / ferramentas (caso venham a ser usadas: npx serve, testes)
+# ---------------------------------------------------------------
+node_modules/
+npm-debug.log*
+.npm/
+coverage/
+dist/
+
+# ---------------------------------------------------------------
+# Variáveis de ambiente e logs
+# ---------------------------------------------------------------
+.env
+.env.*
+*.log
