@@ -4,6 +4,11 @@
 .acc { display: flex; flex-direction: column; gap: 12px; }
 .acc-top { display: flex; align-items: center; gap: 12px; }
 .acc-top .grow { flex: 1; min-width: 0; }
+.ico.banco { overflow: hidden; }
+.ico.banco svg { display: block; width: 100%; height: 100%; }
+.acc-top .ico { width: 44px; height: 44px; border-radius: 12px; }
+.field > .banco-campo { font: inherit; color: inherit; display: flex; align-items: center; gap: 8px; }
+.banco-campo .input { flex: 1; min-width: 0; }
 .acc .v { font-size: 1.6rem; font-weight: 750; letter-spacing: -.02em; }
 .acc-foot { display: flex; justify-content: space-between; gap: 8px; font-size: .82rem; color: var(--text-3); border-top: 1px dashed var(--line); padding-top: 10px; }
 .add-tile {

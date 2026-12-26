@@ -10,7 +10,7 @@ VIEWS.contas = () => {
       const s = saldoConta(c), p = saldoPrevisto(c, ui.month);
       const n = db.transacoes.filter((t) => t.contaId === c.id || t.contaDestinoId === c.id).length;
       return `<article class="card acc">
-        <div class="acc-top"><span class="ico">🏦</span><div class="grow"><h2>${esc(c.nome)}</h2><span class="small muted">${esc(TIPO_CONTA[c.tipo] || c.tipo)}${c.instituicao ? ' · ' + esc(c.instituicao) : ''}</span></div>
+        <div class="acc-top">${contaIcon(c)}<div class="grow"><h2>${esc(c.nome)}</h2><span class="small muted">${esc(TIPO_CONTA[c.tipo] || c.tipo)}${c.instituicao ? ' · ' + esc(c.instituicao) : ''}</span></div>
           <button class="btn sm ghost" data-act="editConta" data-id="${c.id}">Editar</button></div>
         <div><div class="small muted">Saldo hoje</div><div class="v num ${s < 0 ? 'neg' : ''}">${money(s)}</div></div>
         <div class="acc-foot"><span>Previsto em ${esc(ymLabel(ui.month, true))}: <b class="num" style="color:var(--text)">${money(p)}</b></span><span>${n} lanç.</span></div>

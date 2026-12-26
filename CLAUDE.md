@@ -31,6 +31,7 @@ Todos os scripts são concatenados em um único `<script>` com escopo global com
 | `js/persistencia.js` | `mutate`, `undo`, `commit`, `persist`, arquivo vinculado |
 | `js/criptografia-backup.js` | Senha, `parseAny`, backup, importação, CSV |
 | `js/ui.js` | `toast`, `ask`, `askPassword`, `openForm`, tooltip |
+| `js/bancos.js` | Logos dos bancos em SVG (`BANCOS`), `acharBanco`, `contaIcon` |
 | `js/graficos.js` | Gráficos em SVG e barras por categoria |
 | `js/views/` | Uma tela por arquivo; `base` tem `VIEWS` e `summaryTiles`; `resumos` tem o selo da fatura e o resumo do orçamento |
 | `js/forms/` | `lancamento` (modal, salvar, excluir), `conta`, `cartao`, `fatura`, `categoria-orcamento` |
@@ -97,6 +98,8 @@ Mudança incompatível no schema exige migração em `normalizeDb`.
 - Repetir uma descrição já usada sugere a categoria e as tags anteriores.
 - Transferência exige duas contas diferentes. Pagamento de fatura só é gerenciado em Cartões.
 - Lista: filtros por tipo, origem, status, tag e busca; ordenação por coluna; 20 por página; exportação CSV.
+
+**Ícone da conta**: logo do banco reconhecido em `instituicao` ou, se vazia, no nome da conta (exceto tipo carteira), por palavra inteira, sem diferenciar maiúsculas e acentos. Sem correspondência, usa 🏦. O campo continua livre, com sugestões e prévia do ícone. Nada é gravado: o ícone é derivado do texto. Banco novo entra em `BANCOS`.
 
 **Exclusões**
 - Conta: exclui os lançamentos dela, inclusive transferências e pagamentos de fatura; cartões ligados passam para a primeira conta.
