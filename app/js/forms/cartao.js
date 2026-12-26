@@ -13,7 +13,7 @@ function openCartao(id) {
         <label class="field"><span>Dia do vencimento</span><input class="input" type="number" name="vencimento" min="1" max="31" required value="${c?.vencimento || 10}"></label>
       </div>
       <label class="field"><span>Conta que paga a fatura</span><select class="input" name="contaId"><option value="">—</option>${db.contas.map((a) => `<option value="${a.id}" ${(c ? c.contaId : db.contas[0]?.id) === a.id ? 'selected' : ''}>${esc(a.nome)}</option>`).join('')}</select><span class="hint">Usada no saldo previsto e como padrão ao pagar a fatura.</span></label>
-      <fieldset><legend>Cor</legend><div class="quick" style="margin-top:6px">${CARD_COLORS.map((k) => `<label class="cat-chip" style="width:44px;height:44px;background:${k};border-color:${k}"><input type="radio" name="cor" value="${k}" ${k === cor ? 'checked' : ''} aria-label="Cor ${k}"></label>`).join('')}</div></fieldset>`,
+      <fieldset><legend>Cor</legend><div class="cores">${[...new Set([...CARD_COLORS, cor])].map((k) => `<label class="cor-chip" style="--cor:${esc(k)}"><input type="radio" name="cor" value="${esc(k)}" ${k === cor ? 'checked' : ''} aria-label="Cor ${esc(k)}"><span aria-hidden="true">✓</span></label>`).join('')}</div></fieldset>`,
     extra: c ? '<button type="button" class="btn ghost" data-delk style="color:var(--neg)">Excluir</button>' : '',
     onSubmit: (f) => {
       const data = { nome: f.nome.value.trim(), bandeira: f.bandeira.value.trim(), limite: parseMoney(f.limite.value), fechamento: clamp(Number(f.fechamento.value), 1, 31), vencimento: clamp(Number(f.vencimento.value), 1, 31), contaId: f.contaId.value || null, cor: f.querySelector('[name=cor]:checked')?.value || cor };
