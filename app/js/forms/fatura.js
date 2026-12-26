@@ -10,12 +10,12 @@ function openPagarFatura(parcial = false) {
   openForm({
     title: `${parcial ? 'Abater' : 'Pagar'} fatura de ${ymLabel(f0.key)}`,
     body: `<p class="muted">${esc(card.nome)} · total ${money(f0.total)}${f0.pago ? ` · já abatido ${money(f0.pago)}` : ''} · <b>falta ${money(f0.restante)}</b></p>
-      <label class="field"><span>${parcial ? 'Valor a abater' : 'Valor do pagamento'}</span><input class="input money" name="valor" inputmode="decimal" required autofocus placeholder="0,00" value="${parcial ? '' : moneyPlain(f0.restante)}">
+      <label class="field"><span>${parcial ? 'Valor a abater' : 'Valor do pagamento'}</span><input class="input money" name="valor" data-money inputmode="numeric" autocomplete="off" required autofocus placeholder="0,00" value="${parcial ? '' : moneyPlain(f0.restante)}">
         <span class="hint">${parcial ? 'Antecipe parte da fatura quando quiser: o valor sai da conta agora, reduz o que falta pagar e libera limite no cartão.' : 'Se informar menos que o total, o restante continua em aberto.'}</span></label>
       ${parcial ? `<div class="quick">${[0.25, 0.5].map((p) => Math.round(f0.restante * p)).filter((v) => v > 0).map((v) => `<button type="button" class="btn sm" data-fill="${v}">${money(v)}</button>`).join('')}</div>` : ''}
       <div class="row">
         <label class="field"><span>Pagar com</span><select class="input" name="conta">${db.contas.map((a) => `<option value="${a.id}" ${a.id === card.contaId ? 'selected' : ''}>${esc(a.nome)}</option>`).join('')}</select></label>
-        <label class="field"><span>Data</span><input class="input" type="date" name="data" required value="${parcial || hoje < f0.vencimento ? hoje : f0.vencimento}"></label>
+        <label class="field"><span>Data</span>${dateField('data', parcial || hoje < f0.vencimento ? hoje : f0.vencimento)}</label>
       </div>`,
     submit: parcial ? 'Abater' : 'Registrar pagamento',
     onSubmit: (f) => {

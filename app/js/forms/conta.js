@@ -8,7 +8,7 @@ function openConta(id) {
         <label class="field"><span>Banco / instituição</span><span class="banco-campo"><span data-banco></span><input class="input" name="instituicao" maxlength="60" list="dl-bancos" autocomplete="off" placeholder="Ex.: Nubank" value="${esc(c?.instituicao || '')}"></span></label>
       </div>
       <datalist id="dl-bancos">${BANCOS.map((b) => `<option value="${esc(b.nome)}"></option>`).join('')}</datalist>
-      <label class="field"><span>Saldo inicial</span><input class="input" name="saldo" inputmode="decimal" placeholder="0,00" value="${c ? moneyPlain(c.saldoInicial) : ''}"><span class="hint">Pode ficar em branco (zero). Use sinal de menos para saldo negativo.</span></label>`,
+      <label class="field"><span>Saldo inicial</span><input class="input" name="saldo" data-money="neg" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${c ? moneyPlain(c.saldoInicial) : ''}"><span class="hint">Pode ficar em branco (zero). Use sinal de menos para saldo negativo.</span></label>`,
     extra: c ? '<button type="button" class="btn ghost" data-delc style="color:var(--neg)">Excluir</button>' : '',
     onSubmit: (f) => {
       const data = { nome: f.nome.value.trim(), tipo: f.tipo.value, instituicao: f.instituicao.value.trim(), saldoInicial: parseMoney(f.saldo.value) };

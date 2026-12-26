@@ -27,8 +27,8 @@ dialog[open] { animation: pop .16s ease-out; }
 /* Modal de lançamento: área principal + painel expansível
    (lado a lado no computador, empilhado no celular) */
 dialog.expanded { width: min(980px, calc(100vw - 24px)); }
-.dlg-split { display: grid; gap: 16px; }
-.dlg-main, .dlg-extra { display: grid; gap: 16px; align-content: start; min-width: 0; }
+.dlg-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.dlg-main, .dlg-extra { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; min-width: 0; }
 .dlg-extra { padding-top: 16px; border-top: 1px dashed var(--line-strong); }
 .dlg-extra[hidden] { display: none; }
 .dlg-extra h3 { font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; color: var(--text-3); }
@@ -39,6 +39,10 @@ dialog.expanded { width: min(980px, calc(100vw - 24px)); }
 .row-vp { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: end; }
 .row-vp .check { min-height: 58px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 10px; }
 .row-vp .check[hidden] { display: none; }
+.field > .data-campo { position: relative; display: block; font: inherit; color: inherit; }
+.data-campo .input { padding-right: 46px; font-variant-numeric: tabular-nums; }
+.data-campo [type="date"] { position: absolute; inset: auto 0 0 auto; width: 100%; height: 100%; opacity: 0; pointer-events: none; }
+.data-campo .icon-btn { position: absolute; right: 2px; top: 50%; translate: 0 -50%; }
 .date-quick { display: flex; gap: 10px; font-size: .78rem; }
 .date-quick button { all: unset; cursor: pointer; color: var(--brand); font-weight: 650; }
 .date-quick button:focus-visible { outline: 2px solid var(--focus); border-radius: 4px; }
@@ -48,6 +52,7 @@ dialog.expanded { width: min(980px, calc(100vw - 24px)); }
 @media (max-width: 899px) { .expand-btn .arr-h { display: none; } .expand-btn .arr-v { display: inline-block; } }
 .dlg-main > .seg { display: flex; }
 .dlg-main > .seg label { flex: 1; justify-content: center; white-space: nowrap; padding: 0 8px; }
+@media (max-width: 380px) { .dlg-main > .seg label { padding: 0 4px; font-size: .75rem; } }
 @media (max-width: 600px) {
   .dlg-tipo .dlg-form > footer { flex-wrap: nowrap; }
   .dlg-tipo .dlg-form > footer [data-close] { display: none; }

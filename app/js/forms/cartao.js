@@ -6,7 +6,7 @@ function openCartao(id) {
     body: `<label class="field"><span>Nome</span><input class="input" name="nome" required maxlength="40" autofocus placeholder="Ex.: Cartão Roxo" value="${esc(c?.nome || '')}"></label>
       <div class="row">
         <label class="field"><span>Bandeira</span><input class="input" name="bandeira" maxlength="20" list="dl-band" value="${esc(c?.bandeira || '')}"><datalist id="dl-band"><option>Visa</option><option>Mastercard</option><option>Elo</option><option>American Express</option><option>Hipercard</option></datalist></label>
-        <label class="field"><span>Limite</span><input class="input" name="limite" inputmode="decimal" required placeholder="0,00" value="${c ? moneyPlain(c.limite) : ''}"></label>
+        <label class="field"><span>Limite</span><input class="input" name="limite" data-money inputmode="numeric" autocomplete="off" required placeholder="0,00" value="${c ? moneyPlain(c.limite) : ''}"></label>
       </div>
       <div class="row">
         <label class="field"><span>Dia do fechamento</span><input class="input" type="number" name="fechamento" min="1" max="31" required value="${c?.fechamento || 3}"></label>

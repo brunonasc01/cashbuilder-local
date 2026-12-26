@@ -45,6 +45,11 @@ function addMonthsISO(iso, n) { return setDay(addYM(ymOf(iso), n), Number(iso.sl
 function addDaysISO(iso, n) { const [y, m, d] = iso.split('-').map(Number); const t = new Date(y, m - 1, d + n); return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`; }
 const endOfMonth = (ym) => setDay(ym, 31);
 const fmtDate = (iso) => iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : '';
+/** Converte "dd/mm/aaaa" em "YYYY-MM-DD", ou null se a data não existir. */
+function parseDateBR(s) {
+  const [, d, m, y] = (/^(\d{2})\/(\d{2})\/(\d{4})$/.exec(s) || []).map(Number);
+  return y >= 1900 && m >= 1 && m <= 12 && d >= 1 && d <= daysIn(y, m) ? `${y}-${pad(m)}-${pad(d)}` : null;
+}
 const fmtDay = (iso) => `${iso.slice(8, 10)} ${MES_AB[Number(iso.slice(5, 7)) - 1]}`;
 function ymLabel(ym, short = false) {
   const [y, m] = ym.split('-').map(Number);

@@ -17,7 +17,7 @@ VIEWS.orcamento = () => {
       const st = budgetState(p, r);
       return `<div class="bud" role="row">
         <div role="cell" style="display:flex;gap:10px;align-items:center"><span class="ico">${c.icone}</span><strong>${esc(c.nome)}</strong></div>
-        <label role="cell"><span class="sr-only">Planejado para ${esc(c.nome)}</span><input class="input" inputmode="decimal" data-budget="${c.id}" value="${p ? moneyPlain(p) : ''}" placeholder="—"></label>
+        <label role="cell"><span class="sr-only">Planejado para ${esc(c.nome)}</span><input class="input" data-money inputmode="numeric" autocomplete="off" data-budget="${c.id}" value="${p ? moneyPlain(p) : ''}" placeholder="—"></label>
         <div role="cell">${p ? `<div class="progress ${st.cls}"><i style="width:${Math.min(100, st.pct * 100)}%"></i></div>
           <div class="bud-meta"><span class="num">${money(r)} gastos</span><span>${Math.round(st.pct * 100)}%</span></div>`
           : `<div class="bud-meta" style="margin:0"><span class="num">${r ? money(r) + ' gastos, sem limite definido' : 'sem gastos'}</span></div>`}</div>

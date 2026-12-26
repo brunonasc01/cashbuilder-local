@@ -30,7 +30,7 @@ Todos os scripts são concatenados em um único `<script>` com escopo global com
 | `js/calculos.js` | Saldos, faturas, competência, totais |
 | `js/persistencia.js` | `mutate`, `undo`, `commit`, `persist`, arquivo vinculado |
 | `js/criptografia-backup.js` | Senha, `parseAny`, backup, importação, CSV |
-| `js/ui.js` | `toast`, `ask`, `askPassword`, `openForm`, tooltip |
+| `js/ui.js` | `toast`, `ask`, `askPassword`, `openForm`, máscaras de dinheiro e data (`dateField`), tooltip |
 | `js/bancos.js` | Logos dos bancos em SVG (`BANCOS`), `acharBanco`, `contaIcon` |
 | `js/graficos.js` | Gráficos em SVG e barras por categoria |
 | `js/views/` | Uma tela por arquivo; `base` tem `VIEWS` e `summaryTiles`; `resumos` tem o selo da fatura e o resumo do orçamento |
@@ -43,6 +43,8 @@ Todos os scripts são concatenados em um único `<script>` com escopo global com
 ## Convenções obrigatórias
 
 - **Dinheiro**: sempre inteiro em centavos. Entrada com `parseMoney`, saída com `money` ou `moneyPlain`.
+- **Campos de dinheiro**: `data-money` no input aplica a máscara de centavos (`data-money="neg"` aceita negativo).
+- **Campos de data**: `dateField(nome, iso)`, nunca `type="date"` direto, que segue o idioma do navegador.
 - **Datas**: strings locais `YYYY-MM-DD`; meses `YYYY-MM`. Use `todayISO`, `addMonthsISO`, `addYM`, `setDay`. Nunca `new Date(string)` nem `toISOString()` para data de lançamento (causa erro de fuso).
 - **Alterar dados**: sempre com `mutate(fn, mensagem)`, que registra o desfazer, grava e renderiza de novo.
 - **HTML**: as telas retornam strings. Todo texto do usuário passa por `esc()`.
@@ -93,6 +95,8 @@ Mudança incompatível no schema exige migração em `normalizeDb`.
 **Lançamentos**
 - Pago vem marcado por padrão; com data futura, desmarcado, até o usuário mexer.
 - Modal: valor, pago, data, descrição, conta e categoria. "Mais campos" mostra tags, repetição e observação.
+- Valores são digitados a partir dos centavos (1234 → 12,34). Colar aceita valor formatado; colar "50" vale 50,00.
+- Datas em dd/mm/aaaa, digitadas ou pelo calendário; ↑ ↓ mudam o dia e ano com 2 dígitos vira 20xx.
 - Repetição: parcelada divide o valor (resto dos centavos na 1ª); repetir mantém o valor; fixa cria 12 meses. De 2 a 72 vezes, uma por mês. Em conta, só a 1ª pode nascer paga.
 - Editar série: só este, ou este e os próximos (as datas dos próximos não mudam). Excluir: só este, este e os próximos, ou a série.
 - Repetir uma descrição já usada sugere a categoria e as tags anteriores.

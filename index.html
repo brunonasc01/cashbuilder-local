@@ -489,8 +489,8 @@ dialog[open] { animation: pop .16s ease-out; }
 /* Modal de lançamento: área principal + painel expansível
    (lado a lado no computador, empilhado no celular) */
 dialog.expanded { width: min(980px, calc(100vw - 24px)); }
-.dlg-split { display: grid; gap: 16px; }
-.dlg-main, .dlg-extra { display: grid; gap: 16px; align-content: start; min-width: 0; }
+.dlg-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.dlg-main, .dlg-extra { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-content: start; min-width: 0; }
 .dlg-extra { padding-top: 16px; border-top: 1px dashed var(--line-strong); }
 .dlg-extra[hidden] { display: none; }
 .dlg-extra h3 { font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; color: var(--text-3); }
@@ -501,6 +501,10 @@ dialog.expanded { width: min(980px, calc(100vw - 24px)); }
 .row-vp { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: end; }
 .row-vp .check { min-height: 58px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 10px; }
 .row-vp .check[hidden] { display: none; }
+.field > .data-campo { position: relative; display: block; font: inherit; color: inherit; }
+.data-campo .input { padding-right: 46px; font-variant-numeric: tabular-nums; }
+.data-campo [type="date"] { position: absolute; inset: auto 0 0 auto; width: 100%; height: 100%; opacity: 0; pointer-events: none; }
+.data-campo .icon-btn { position: absolute; right: 2px; top: 50%; translate: 0 -50%; }
 .date-quick { display: flex; gap: 10px; font-size: .78rem; }
 .date-quick button { all: unset; cursor: pointer; color: var(--brand); font-weight: 650; }
 .date-quick button:focus-visible { outline: 2px solid var(--focus); border-radius: 4px; }
@@ -510,6 +514,7 @@ dialog.expanded { width: min(980px, calc(100vw - 24px)); }
 @media (max-width: 899px) { .expand-btn .arr-h { display: none; } .expand-btn .arr-v { display: inline-block; } }
 .dlg-main > .seg { display: flex; }
 .dlg-main > .seg label { flex: 1; justify-content: center; white-space: nowrap; padding: 0 8px; }
+@media (max-width: 380px) { .dlg-main > .seg label { padding: 0 4px; font-size: .75rem; } }
 @media (max-width: 600px) {
   .dlg-tipo .dlg-form > footer { flex-wrap: nowrap; }
   .dlg-tipo .dlg-form > footer [data-close] { display: none; }
@@ -582,6 +587,7 @@ dialog.expanded { width: min(980px, calc(100vw - 24px)); }
     <symbol id="i-target" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/></symbol>
     <symbol id="i-chart" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol>
     <symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+    <symbol id="i-cal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="16" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></symbol>
     <symbol id="i-left" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></symbol>
     <symbol id="i-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></symbol>
     <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
@@ -681,6 +687,11 @@ function addMonthsISO(iso, n) { return setDay(addYM(ymOf(iso), n), Number(iso.sl
 function addDaysISO(iso, n) { const [y, m, d] = iso.split('-').map(Number); const t = new Date(y, m - 1, d + n); return `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`; }
 const endOfMonth = (ym) => setDay(ym, 31);
 const fmtDate = (iso) => iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : '';
+/** Converte "dd/mm/aaaa" em "YYYY-MM-DD", ou null se a data não existir. */
+function parseDateBR(s) {
+  const [, d, m, y] = (/^(\d{2})\/(\d{2})\/(\d{4})$/.exec(s) || []).map(Number);
+  return y >= 1900 && m >= 1 && m <= 12 && d >= 1 && d <= daysIn(y, m) ? `${y}-${pad(m)}-${pad(d)}` : null;
+}
 const fmtDay = (iso) => `${iso.slice(8, 10)} ${MES_AB[Number(iso.slice(5, 7)) - 1]}`;
 function ymLabel(ym, short = false) {
   const [y, m] = ym.split('-').map(Number);
@@ -1193,6 +1204,92 @@ function openForm({ title, body, submit = 'Salvar', onSubmit, extra = '', cls = 
   return f;
 }
 
+/* Troca o valor de um campo com máscara sem perder a posição do cursor, contada a partir do fim. */
+function setMasked(el, value) {
+  const right = el.value.length - (el.selectionEnd ?? el.value.length);
+  el.value = value;
+  const pos = Math.max(0, value.length - right);
+  if (document.activeElement === el) el.setSelectionRange(pos, pos);
+}
+
+/* Campos de dinheiro (data-money): os dígitos entram pelos centavos, como em maquininha de cartão.
+   data-money="neg" aceita valor negativo. */
+function maskMoney(el, deleting) {
+  const minus = el.dataset.money === 'neg' && el.value.includes('-') ? '-' : '';
+  const digits = el.value.replace(/\D/g, '').slice(0, 13);
+  const cents = Number(digits);
+  setMasked(el, minus + (cents || (digits && !deleting) ? moneyPlain(cents) : ''));
+}
+
+/* Campo de data em dd/mm/aaaa. O input nativo exibe a data no idioma do navegador, por isso fica oculto:
+   ele guarda o valor ISO (form[name].value) e abre o calendário. Ao alterá-lo por código, dispare "change". */
+function dateField(name, iso) {
+  return `<span class="data-campo"><input class="input" data-date inputmode="numeric" autocomplete="off" placeholder="dd/mm/aaaa" maxlength="10" required value="${fmtDate(iso)}">
+    <input type="date" name="${name}" value="${iso}" tabindex="-1" aria-hidden="true">
+    <button type="button" class="icon-btn" data-cal aria-label="Abrir calendário"><svg><use href="#i-cal"/></svg></button></span>`;
+}
+function syncDate(el) {
+  const native = el.parentElement.querySelector('[type=date]');
+  const iso = parseDateBR(el.value);
+  el.setCustomValidity(iso || !el.value ? '' : 'Informe uma data válida no formato dd/mm/aaaa.');
+  if (native.value === (iso || '')) return;
+  native.value = iso || '';
+  if (iso) native.dispatchEvent(new Event('change', { bubbles: true }));
+}
+function maskDate(el) {
+  const s = el.value.replace(/^(\d)\//, '0$1/').replace(/^(\d\d)\/(\d)\//, '$1/0$2/');
+  const d = s.replace(/\D/g, '').slice(0, 8);
+  setMasked(el, [d.slice(0, 2), d.slice(2, 4), d.slice(4)].filter(Boolean).join('/'));
+  syncDate(el);
+}
+
+/* Fase de captura: a máscara roda antes dos ouvintes dos formulários. */
+document.addEventListener('input', (e) => {
+  if (e.target.matches('[data-money]')) maskMoney(e.target, e.inputType?.startsWith('delete'));
+  else if (e.target.matches('[data-date]')) maskDate(e.target);
+}, true);
+document.addEventListener('paste', (e) => {
+  const el = e.target;
+  if (!el.matches?.('[data-money], [data-date]')) return;
+  e.preventDefault();
+  const text = e.clipboardData.getData('text').trim();
+  if (el.matches('[data-money]')) {
+    const v = parseMoney(text);
+    if (!v) return;
+    el.value = moneyPlain(el.dataset.money === 'neg' ? v : Math.abs(v));
+  } else el.value = /^\d{4}-\d{2}-\d{2}$/.test(text) ? fmtDate(text) : text;
+  el.setSelectionRange(el.value.length, el.value.length);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+});
+document.addEventListener('focusin', (e) => {
+  if (e.target.matches('[data-money]')) e.target.select();
+});
+document.addEventListener('focusout', (e) => {
+  const el = e.target;
+  // Ano com dois dígitos: 25/12/26 vira 25/12/2026
+  if (el.matches('[data-date]') && /^\d\d\/\d\d\/\d\d$/.test(el.value)) { el.value = el.value.replace(/(\d\d)$/, '20$1'); syncDate(el); }
+});
+document.addEventListener('change', (e) => {
+  if (!e.target.matches('.data-campo [type=date]')) return;
+  const el = e.target.parentElement.querySelector('[data-date]');
+  if (el !== document.activeElement) { el.value = fmtDate(e.target.value); el.setCustomValidity(''); }
+});
+document.addEventListener('keydown', (e) => {
+  if (!e.target.matches('[data-date]') || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+  const iso = parseDateBR(e.target.value);
+  if (!iso) return;
+  e.preventDefault();
+  e.target.value = fmtDate(addDaysISO(iso, e.key === 'ArrowUp' ? 1 : -1));
+  syncDate(e.target);
+});
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-cal]');
+  if (!b) return;
+  e.preventDefault();
+  const native = b.parentElement.querySelector('[type=date]');
+  try { native.showPicker(); } catch { b.parentElement.querySelector('[data-date]').focus(); }
+});
+
 const tip = $('#tip');
 document.addEventListener('pointermove', (e) => {
   const t = e.target.closest?.('[data-tip]');
@@ -1665,7 +1762,7 @@ VIEWS.orcamento = () => {
       const st = budgetState(p, r);
       return `<div class="bud" role="row">
         <div role="cell" style="display:flex;gap:10px;align-items:center"><span class="ico">${c.icone}</span><strong>${esc(c.nome)}</strong></div>
-        <label role="cell"><span class="sr-only">Planejado para ${esc(c.nome)}</span><input class="input" inputmode="decimal" data-budget="${c.id}" value="${p ? moneyPlain(p) : ''}" placeholder="—"></label>
+        <label role="cell"><span class="sr-only">Planejado para ${esc(c.nome)}</span><input class="input" data-money inputmode="numeric" autocomplete="off" data-budget="${c.id}" value="${p ? moneyPlain(p) : ''}" placeholder="—"></label>
         <div role="cell">${p ? `<div class="progress ${st.cls}"><i style="width:${Math.min(100, st.pct * 100)}%"></i></div>
           <div class="bud-meta"><span class="num">${money(r)} gastos</span><span>${Math.round(st.pct * 100)}%</span></div>`
           : `<div class="bud-meta" style="margin:0"><span class="num">${r ? money(r) + ' gastos, sem limite definido' : 'sem gastos'}</span></div>`}</div>
@@ -1804,12 +1901,12 @@ function openTx({ tipo = 'despesa', id = null, preset = {} } = {}) {
     <div class="dlg-main">
       <div class="seg" role="radiogroup" aria-label="Tipo" ${t ? 'hidden' : ''}>${segOpt('despesa', '− Despesa')}${segOpt('receita', '+ Receita')}${db.contas.length > 1 ? segOpt('transferencia', '⇄ Transferência') : ''}</div>
       <div class="row-vp">
-        <label class="field"><span>Valor${inGroup && t.grupo.modo === 'parcelada' ? ' da parcela' : ''}</span><input class="input money" name="valor" inputmode="decimal" placeholder="0,00" required autofocus autocomplete="off" value="${t ? moneyPlain(t.valor) : ''}"></label>
+        <label class="field"><span>Valor${inGroup && t.grupo.modo === 'parcelada' ? ' da parcela' : ''}</span><input class="input money" name="valor" data-money inputmode="numeric" placeholder="0,00" required autofocus autocomplete="off" value="${t ? moneyPlain(t.valor) : ''}"></label>
         <label class="check" data-pago><input type="checkbox" name="pago" ${!t || t.pago ? 'checked' : ''}><span data-pago-label>${PAGO_LABEL[tipo]}</span></label>
       </div>
       <p class="hint" data-pago-hint hidden></p>
       <div class="row">
-        <label class="field"><span>Data</span><input class="input" type="date" name="data" required value="${data}">
+        <label class="field"><span>Data</span>${dateField('data', data)}
           <span class="date-quick"><button type="button" data-qd="0">Hoje</button><button type="button" data-qd="-1">Ontem</button></span></label>
         <label class="field"><span>Descrição</span><input class="input" name="descricao" maxlength="120" list="dl-desc" autocomplete="off" value="${esc(t?.descricao || '')}"></label>
       </div>
@@ -1934,7 +2031,6 @@ function openTx({ tipo = 'despesa', id = null, preset = {} } = {}) {
       }
     }
   });
-  f.valor.addEventListener('blur', () => { const v = parseMoney(f.valor.value); if (v) f.valor.value = moneyPlain(v); });
   $$('[data-qd]', f).forEach((b) => (b.onclick = () => { f.data.value = addDaysISO(todayISO(), Number(b.dataset.qd)); f.data.dispatchEvent(new Event('change', { bubbles: true })); }));
   f.querySelector('[data-expand]').addEventListener('click', () => setExpanded(f.querySelector('#dlg-extra').hidden, true));
   f.querySelector('[data-del]')?.addEventListener('click', () => { dlg.close(); deleteTx(t.id); });
@@ -2037,7 +2133,7 @@ function openConta(id) {
         <label class="field"><span>Banco / instituição</span><span class="banco-campo"><span data-banco></span><input class="input" name="instituicao" maxlength="60" list="dl-bancos" autocomplete="off" placeholder="Ex.: Nubank" value="${esc(c?.instituicao || '')}"></span></label>
       </div>
       <datalist id="dl-bancos">${BANCOS.map((b) => `<option value="${esc(b.nome)}"></option>`).join('')}</datalist>
-      <label class="field"><span>Saldo inicial</span><input class="input" name="saldo" inputmode="decimal" placeholder="0,00" value="${c ? moneyPlain(c.saldoInicial) : ''}"><span class="hint">Pode ficar em branco (zero). Use sinal de menos para saldo negativo.</span></label>`,
+      <label class="field"><span>Saldo inicial</span><input class="input" name="saldo" data-money="neg" inputmode="decimal" autocomplete="off" placeholder="0,00" value="${c ? moneyPlain(c.saldoInicial) : ''}"><span class="hint">Pode ficar em branco (zero). Use sinal de menos para saldo negativo.</span></label>`,
     extra: c ? '<button type="button" class="btn ghost" data-delc style="color:var(--neg)">Excluir</button>' : '',
     onSubmit: (f) => {
       const data = { nome: f.nome.value.trim(), tipo: f.tipo.value, instituicao: f.instituicao.value.trim(), saldoInicial: parseMoney(f.saldo.value) };
@@ -2067,7 +2163,7 @@ function openCartao(id) {
     body: `<label class="field"><span>Nome</span><input class="input" name="nome" required maxlength="40" autofocus placeholder="Ex.: Cartão Roxo" value="${esc(c?.nome || '')}"></label>
       <div class="row">
         <label class="field"><span>Bandeira</span><input class="input" name="bandeira" maxlength="20" list="dl-band" value="${esc(c?.bandeira || '')}"><datalist id="dl-band"><option>Visa</option><option>Mastercard</option><option>Elo</option><option>American Express</option><option>Hipercard</option></datalist></label>
-        <label class="field"><span>Limite</span><input class="input" name="limite" inputmode="decimal" required placeholder="0,00" value="${c ? moneyPlain(c.limite) : ''}"></label>
+        <label class="field"><span>Limite</span><input class="input" name="limite" data-money inputmode="numeric" autocomplete="off" required placeholder="0,00" value="${c ? moneyPlain(c.limite) : ''}"></label>
       </div>
       <div class="row">
         <label class="field"><span>Dia do fechamento</span><input class="input" type="number" name="fechamento" min="1" max="31" required value="${c?.fechamento || 3}"></label>
@@ -2104,12 +2200,12 @@ function openPagarFatura(parcial = false) {
   openForm({
     title: `${parcial ? 'Abater' : 'Pagar'} fatura de ${ymLabel(f0.key)}`,
     body: `<p class="muted">${esc(card.nome)} · total ${money(f0.total)}${f0.pago ? ` · já abatido ${money(f0.pago)}` : ''} · <b>falta ${money(f0.restante)}</b></p>
-      <label class="field"><span>${parcial ? 'Valor a abater' : 'Valor do pagamento'}</span><input class="input money" name="valor" inputmode="decimal" required autofocus placeholder="0,00" value="${parcial ? '' : moneyPlain(f0.restante)}">
+      <label class="field"><span>${parcial ? 'Valor a abater' : 'Valor do pagamento'}</span><input class="input money" name="valor" data-money inputmode="numeric" autocomplete="off" required autofocus placeholder="0,00" value="${parcial ? '' : moneyPlain(f0.restante)}">
         <span class="hint">${parcial ? 'Antecipe parte da fatura quando quiser: o valor sai da conta agora, reduz o que falta pagar e libera limite no cartão.' : 'Se informar menos que o total, o restante continua em aberto.'}</span></label>
       ${parcial ? `<div class="quick">${[0.25, 0.5].map((p) => Math.round(f0.restante * p)).filter((v) => v > 0).map((v) => `<button type="button" class="btn sm" data-fill="${v}">${money(v)}</button>`).join('')}</div>` : ''}
       <div class="row">
         <label class="field"><span>Pagar com</span><select class="input" name="conta">${db.contas.map((a) => `<option value="${a.id}" ${a.id === card.contaId ? 'selected' : ''}>${esc(a.nome)}</option>`).join('')}</select></label>
-        <label class="field"><span>Data</span><input class="input" type="date" name="data" required value="${parcial || hoje < f0.vencimento ? hoje : f0.vencimento}"></label>
+        <label class="field"><span>Data</span>${dateField('data', parcial || hoje < f0.vencimento ? hoje : f0.vencimento)}</label>
       </div>`,
     submit: parcial ? 'Abater' : 'Registrar pagamento',
     onSubmit: (f) => {

@@ -54,12 +54,12 @@ function openTx({ tipo = 'despesa', id = null, preset = {} } = {}) {
     <div class="dlg-main">
       <div class="seg" role="radiogroup" aria-label="Tipo" ${t ? 'hidden' : ''}>${segOpt('despesa', '− Despesa')}${segOpt('receita', '+ Receita')}${db.contas.length > 1 ? segOpt('transferencia', '⇄ Transferência') : ''}</div>
       <div class="row-vp">
-        <label class="field"><span>Valor${inGroup && t.grupo.modo === 'parcelada' ? ' da parcela' : ''}</span><input class="input money" name="valor" inputmode="decimal" placeholder="0,00" required autofocus autocomplete="off" value="${t ? moneyPlain(t.valor) : ''}"></label>
+        <label class="field"><span>Valor${inGroup && t.grupo.modo === 'parcelada' ? ' da parcela' : ''}</span><input class="input money" name="valor" data-money inputmode="numeric" placeholder="0,00" required autofocus autocomplete="off" value="${t ? moneyPlain(t.valor) : ''}"></label>
         <label class="check" data-pago><input type="checkbox" name="pago" ${!t || t.pago ? 'checked' : ''}><span data-pago-label>${PAGO_LABEL[tipo]}</span></label>
       </div>
       <p class="hint" data-pago-hint hidden></p>
       <div class="row">
-        <label class="field"><span>Data</span><input class="input" type="date" name="data" required value="${data}">
+        <label class="field"><span>Data</span>${dateField('data', data)}
           <span class="date-quick"><button type="button" data-qd="0">Hoje</button><button type="button" data-qd="-1">Ontem</button></span></label>
         <label class="field"><span>Descrição</span><input class="input" name="descricao" maxlength="120" list="dl-desc" autocomplete="off" value="${esc(t?.descricao || '')}"></label>
       </div>
@@ -184,7 +184,6 @@ function openTx({ tipo = 'despesa', id = null, preset = {} } = {}) {
       }
     }
   });
-  f.valor.addEventListener('blur', () => { const v = parseMoney(f.valor.value); if (v) f.valor.value = moneyPlain(v); });
   $$('[data-qd]', f).forEach((b) => (b.onclick = () => { f.data.value = addDaysISO(todayISO(), Number(b.dataset.qd)); f.data.dispatchEvent(new Event('change', { bubbles: true })); }));
   f.querySelector('[data-expand]').addEventListener('click', () => setExpanded(f.querySelector('#dlg-extra').hidden, true));
   f.querySelector('[data-del]')?.addEventListener('click', () => { dlg.close(); deleteTx(t.id); });
