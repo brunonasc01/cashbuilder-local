@@ -43,9 +43,13 @@ dialog.expanded { width: min(980px, calc(100vw - 24px)); }
 .data-campo .input { padding-right: 46px; font-variant-numeric: tabular-nums; }
 .data-campo [type="date"] { position: absolute; inset: auto 0 0 auto; width: 100%; height: 100%; opacity: 0; pointer-events: none; }
 .data-campo .icon-btn { position: absolute; right: 2px; top: 50%; translate: 0 -50%; }
-.date-quick { display: flex; gap: 10px; font-size: .78rem; }
-.date-quick button { all: unset; cursor: pointer; color: var(--brand); font-weight: 650; }
-.date-quick button:focus-visible { outline: 2px solid var(--focus); border-radius: 4px; }
+/* Data com os atalhos à direita; em telas muito estreitas eles descem para a linha de baixo */
+.row-data { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+.row-data .field { flex: 1 1 150px; min-width: 0; }
+.date-quick { display: flex; gap: 8px; }
+.date-quick .btn { min-height: 42px; padding: 0 14px; }
+@media (max-width: 480px) { .date-quick { gap: 6px; } .date-quick .btn { padding: 0 9px; } }
+.date-quick .btn[aria-pressed="true"] { border-color: var(--brand); background: var(--brand-soft); color: var(--brand); }
 .expand-btn .arr-v { display: none; }
 .expand-btn[aria-expanded="true"] .arr-h, .expand-btn[aria-expanded="true"] .arr-v { transform: rotate(180deg); }
 .expand-btn span { display: inline-block; transition: transform .2s; }

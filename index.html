@@ -505,9 +505,13 @@ dialog.expanded { width: min(980px, calc(100vw - 24px)); }
 .data-campo .input { padding-right: 46px; font-variant-numeric: tabular-nums; }
 .data-campo [type="date"] { position: absolute; inset: auto 0 0 auto; width: 100%; height: 100%; opacity: 0; pointer-events: none; }
 .data-campo .icon-btn { position: absolute; right: 2px; top: 50%; translate: 0 -50%; }
-.date-quick { display: flex; gap: 10px; font-size: .78rem; }
-.date-quick button { all: unset; cursor: pointer; color: var(--brand); font-weight: 650; }
-.date-quick button:focus-visible { outline: 2px solid var(--focus); border-radius: 4px; }
+/* Data com os atalhos à direita; em telas muito estreitas eles descem para a linha de baixo */
+.row-data { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+.row-data .field { flex: 1 1 150px; min-width: 0; }
+.date-quick { display: flex; gap: 8px; }
+.date-quick .btn { min-height: 42px; padding: 0 14px; }
+@media (max-width: 480px) { .date-quick { gap: 6px; } .date-quick .btn { padding: 0 9px; } }
+.date-quick .btn[aria-pressed="true"] { border-color: var(--brand); background: var(--brand-soft); color: var(--brand); }
 .expand-btn .arr-v { display: none; }
 .expand-btn[aria-expanded="true"] .arr-h, .expand-btn[aria-expanded="true"] .arr-v { transform: rotate(180deg); }
 .expand-btn span { display: inline-block; transition: transform .2s; }
@@ -1913,11 +1917,11 @@ function openTx({ tipo = 'despesa', id = null, preset = {} } = {}) {
         <label class="check" data-pago><input type="checkbox" name="pago" ${!t || t.pago ? 'checked' : ''}><span data-pago-label>${PAGO_LABEL[tipo]}</span></label>
       </div>
       <p class="hint" data-pago-hint hidden></p>
-      <div class="row">
-        <label class="field"><span>Data</span>${dateField('data', data)}
-          <span class="date-quick"><button type="button" data-qd="0">Hoje</button><button type="button" data-qd="-1">Ontem</button></span></label>
-        <label class="field"><span>Descrição</span><input class="input" name="descricao" maxlength="120" list="dl-desc" autocomplete="off" value="${esc(t?.descricao || '')}"></label>
+      <div class="row-data">
+        <label class="field"><span>Data</span>${dateField('data', data)}</label>
+        <div class="date-quick" role="group" aria-label="Atalhos de data"><button type="button" class="btn" data-qd="0">Hoje</button><button type="button" class="btn" data-qd="-1">Ontem</button></div>
       </div>
+      <label class="field"><span>Descrição</span><input class="input" name="descricao" maxlength="120" list="dl-desc" autocomplete="off" value="${esc(t?.descricao || '')}"></label>
       <div class="row">
         <label class="field"><span data-origem-label>Conta ou cartão</span><select class="input" name="origem" required>${origemOptions(tipo === 'despesa' ? 'despesa' : 'receita', origem)}</select></label>
         <label class="field" data-fatura hidden><span>Fatura</span><select class="input" name="fatura"></select></label>
@@ -1996,6 +2000,8 @@ function openTx({ tipo = 'despesa', id = null, preset = {} } = {}) {
       f.destino.innerHTML = contaOptions(keep, oid);
     }
   };
+  const refreshAtalhosData = () => $$('[data-qd]', f).forEach((b) =>
+    b.setAttribute('aria-pressed', f.data.value === addDaysISO(todayISO(), Number(b.dataset.qd))));
   const refreshPagoHint = () => {
     const future = f.data.value > todayISO();
     if (!touched.pago && !t) f.pago.checked = !future;
@@ -2022,13 +2028,14 @@ function openTx({ tipo = 'despesa', id = null, preset = {} } = {}) {
       refreshOrigem();
     }
     if (n === 'origem') refreshOrigem();
-    if (n === 'data') { refreshOrigem(); refreshPagoHint(); }
+    if (n === 'data') { refreshOrigem(); refreshPagoHint(); refreshAtalhosData(); }
     if (n === 'fatura') touched.fatura = true;
     if (n === 'pago') { touched.pago = true; refreshPagoHint(); }
     if (n === 'categoriaId') touched.cat = true;
     if (n === 'rep' || n === 'n') refreshRep();
   });
   f.addEventListener('input', (e) => {
+    if (e.target.matches('[data-date]')) refreshAtalhosData();
     if (e.target.name === 'valor' || e.target.name === 'n') refreshRep();
     if (e.target.name === 'descricao' && !t && cur() !== 'transferencia') {
       const prev = [...db.transacoes].reverse().find((x) => x.tipo === cur() && x.descricao.toLowerCase() === e.target.value.trim().toLowerCase());
@@ -2044,6 +2051,7 @@ function openTx({ tipo = 'despesa', id = null, preset = {} } = {}) {
   f.querySelector('[data-del]')?.addEventListener('click', () => { dlg.close(); deleteTx(t.id); });
   refreshTipo();
   refreshOrigem();
+  refreshAtalhosData();
   if (!t) refreshPagoHint();
   refreshRep();
 }

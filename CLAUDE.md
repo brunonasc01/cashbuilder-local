@@ -94,7 +94,7 @@ Mudança incompatível no schema exige migração em `normalizeDb`.
 
 **Lançamentos**
 - Pago vem marcado por padrão; com data futura, desmarcado, até o usuário mexer.
-- Modal: valor, pago, data, descrição, conta e categoria. "Mais campos" mostra tags, repetição e observação.
+- Modal: valor, pago, data, descrição, conta e categoria. A data tem os atalhos Hoje e Ontem à direita (o que corresponde à data fica destacado) e a descrição ocupa a linha inteira abaixo. "Mais campos" mostra tags, repetição e observação.
 - Valores são digitados a partir dos centavos (1234 → 12,34). Colar aceita valor formatado; colar "50" vale 50,00.
 - Datas em dd/mm/aaaa, digitadas ou pelo calendário; ↑ ↓ mudam o dia e ano com 2 dígitos vira 20xx.
 - Repetição: parcelada divide o valor (resto dos centavos na 1ª); repetir mantém o valor; fixa cria 12 meses. De 2 a 72 vezes, uma por mês. Em conta, só a 1ª pode nascer paga.
