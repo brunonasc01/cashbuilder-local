@@ -7,7 +7,19 @@ const PREFS_KEY = 'cashbuilder:prefs';
 const PAGE_SIZE = 20;
 const MESES = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 const MES_AB = ['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
-const EMOJIS = ['💼','💻','📈','🎁','💰','🏦','🛒','🍽️','☕','🍕','🚗','⛽','🚌','🏠','💡','💧','📶','🩺','💊','🏋️','📚','🎓','🎉','🎬','🎮','✈️','🏖️','🛍️','👕','📺','🎵','📱','🐾','👶','🎂','🧾','🔧','🧹','💳','📦','❤️','⭐'];
+/* Ícones de categoria, por tema. São emojis Unicode, desenhados pela fonte do sistema. */
+const EMOJIS = [
+  ['Finanças', '💰 💵 💸 🏦 💳 📈 📉 📊 💎 🪙 🐷 🧾 🧮'],
+  ['Financiamento e contratos', '🔑 📝 🤝 📆 🏘️ 🏗️ ⚖️ 🛡️ 🏛️'],
+  ['Trabalho e estudo', '💼 💻 🖥️ 🖨️ 📚 🎓 ✏️ 🏫 🏆'],
+  ['Casa e contas', '🏠 🏢 💡 💧 🔥 📶 📱 📺 🛋️ 🛏️ 🚿 🧺 🧹 🔧 🔨 🪴 🔒'],
+  ['Alimentação', '🛒 🍽️ ☕ 🍕 🍔 🍣 🥩 🥖 🥦 🍎 🍰 🍦 🍺 🍷'],
+  ['Transporte', '🚗 🏍️ 🚲 ⛽ 🚌 🚇 🚕 🅿️ 🚚 ✈️'],
+  ['Saúde e beleza', '🩺 💊 🦷 👓 🏥 🧠 🏋️ 🧘 💇 💄 🧴'],
+  ['Lazer', '🎉 🎬 🎮 🎵 🎸 🎨 📷 ⚽ 🎣 🏕️ 🏖️ 🏨 🎟️'],
+  ['Compras e presentes', '🛍️ 👕 👟 👜 💍 ⌚ 🎁 📦 💐'],
+  ['Família e outros', '👶 🧸 👵 👪 🐾 🐶 🐱 🎂 💒 ⛪ 🙏 ❤️ ⭐ 🌎 🚨 📌'],
+].map(([nome, icones]) => ({ nome, icones: icones.split(' ') }));
 const CARD_COLORS = ['#6a4ce2','#257de0','#0f5b4a','#d0451b','#1c1b18','#c2185b','#8a6d1f'];
 
 const NAV = [

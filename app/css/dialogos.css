@@ -83,6 +83,8 @@ dialog.expanded { width: min(980px, calc(100vw - 24px)); }
 .cor-chip:has(input:checked) { outline: 3px solid var(--text); outline-offset: 2px; }
 .cor-chip:has(input:checked) span { opacity: 1; }
 .cor-chip:has(input:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
+.emoji-box p { margin: 12px 0 6px; font-size: .78rem; font-weight: 600; color: var(--text-3); }
+.emoji-atual { margin-left: 4px; font-size: 1.25rem; vertical-align: middle; }
 .emoji-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); gap: 4px; }
 .emoji-grid label { display: grid; place-items: center; height: 42px; border-radius: 8px; border: 1px solid var(--line); cursor: pointer; font-size: 1.25rem; position: relative; }
 .emoji-grid input { position: absolute; opacity: 0; }

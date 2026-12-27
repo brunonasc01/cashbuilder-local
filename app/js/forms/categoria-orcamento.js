@@ -1,11 +1,14 @@
 function openCategoria(id) {
   const c = id ? db.categorias.find((x) => x.id === id) : null;
   const icone = c?.icone || '🧾';
-  openForm({
+  // Ícone gravado que não está na lista (dados importados) continua disponível
+  const grupos = EMOJIS.some((g) => g.icones.includes(icone)) ? EMOJIS : [{ nome: 'Atual', icones: [icone] }, ...EMOJIS];
+  const opt = (e) => `<label><input type="radio" name="icone" value="${esc(e)}" ${e === icone ? 'checked' : ''} aria-label="${esc(e)}">${esc(e)}</label>`;
+  const form = openForm({
     title: c ? 'Editar categoria' : 'Nova categoria',
     body: `<label class="field"><span>Nome</span><input class="input" name="nome" required maxlength="40" autofocus value="${esc(c?.nome || '')}"></label>
       <div class="field"><span>Tipo</span><div class="seg"><label><input type="radio" name="tipo" value="despesa" ${!c || c.tipo === 'despesa' ? 'checked' : ''} ${c ? 'disabled' : ''}>Despesa</label><label><input type="radio" name="tipo" value="receita" ${c?.tipo === 'receita' ? 'checked' : ''} ${c ? 'disabled' : ''}>Receita</label></div></div>
-      <fieldset><legend>Ícone</legend><div class="emoji-grid" style="margin-top:6px">${[...new Set([icone, ...EMOJIS])].map((e) => `<label><input type="radio" name="icone" value="${e}" ${e === icone ? 'checked' : ''} aria-label="${e}">${e}</label>`).join('')}</div></fieldset>`,
+      <fieldset class="emoji-box"><legend>Ícone <span class="emoji-atual" data-icone-atual aria-hidden="true">${esc(icone)}</span></legend>${grupos.map((g) => `<p>${g.nome}</p><div class="emoji-grid">${g.icones.map(opt).join('')}</div>`).join('')}</fieldset>`,
     onSubmit: (f) => {
       const nome = f.nome.value.trim();
       const tipo = c ? c.tipo : f.querySelector('[name=tipo]:checked').value;
@@ -16,6 +19,7 @@ function openCategoria(id) {
       mutate(() => { if (c) Object.assign(c, { nome, icone: ic }); else db.categorias.push({ id: uid(), nome, tipo, icone: ic }); }, c ? 'Categoria atualizada.' : 'Categoria criada.');
     },
   });
+  form.addEventListener('change', (e) => { if (e.target.name === 'icone') form.querySelector('[data-icone-atual]').textContent = e.target.value; });
 }
 
 async function deleteCategoria(id) {

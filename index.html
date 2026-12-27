@@ -553,6 +553,8 @@ dialog.expanded { width: min(980px, calc(100vw - 24px)); }
 .cor-chip:has(input:checked) { outline: 3px solid var(--text); outline-offset: 2px; }
 .cor-chip:has(input:checked) span { opacity: 1; }
 .cor-chip:has(input:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
+.emoji-box p { margin: 12px 0 6px; font-size: .78rem; font-weight: 600; color: var(--text-3); }
+.emoji-atual { margin-left: 4px; font-size: 1.25rem; vertical-align: middle; }
 .emoji-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); gap: 4px; }
 .emoji-grid label { display: grid; place-items: center; height: 42px; border-radius: 8px; border: 1px solid var(--line); cursor: pointer; font-size: 1.25rem; position: relative; }
 .emoji-grid input { position: absolute; opacity: 0; }
@@ -670,7 +672,19 @@ const PREFS_KEY = 'cashbuilder:prefs';
 const PAGE_SIZE = 20;
 const MESES = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 const MES_AB = ['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
-const EMOJIS = ['💼','💻','📈','🎁','💰','🏦','🛒','🍽️','☕','🍕','🚗','⛽','🚌','🏠','💡','💧','📶','🩺','💊','🏋️','📚','🎓','🎉','🎬','🎮','✈️','🏖️','🛍️','👕','📺','🎵','📱','🐾','👶','🎂','🧾','🔧','🧹','💳','📦','❤️','⭐'];
+/* Ícones de categoria, por tema. São emojis Unicode, desenhados pela fonte do sistema. */
+const EMOJIS = [
+  ['Finanças', '💰 💵 💸 🏦 💳 📈 📉 📊 💎 🪙 🐷 🧾 🧮'],
+  ['Financiamento e contratos', '🔑 📝 🤝 📆 🏘️ 🏗️ ⚖️ 🛡️ 🏛️'],
+  ['Trabalho e estudo', '💼 💻 🖥️ 🖨️ 📚 🎓 ✏️ 🏫 🏆'],
+  ['Casa e contas', '🏠 🏢 💡 💧 🔥 📶 📱 📺 🛋️ 🛏️ 🚿 🧺 🧹 🔧 🔨 🪴 🔒'],
+  ['Alimentação', '🛒 🍽️ ☕ 🍕 🍔 🍣 🥩 🥖 🥦 🍎 🍰 🍦 🍺 🍷'],
+  ['Transporte', '🚗 🏍️ 🚲 ⛽ 🚌 🚇 🚕 🅿️ 🚚 ✈️'],
+  ['Saúde e beleza', '🩺 💊 🦷 👓 🏥 🧠 🏋️ 🧘 💇 💄 🧴'],
+  ['Lazer', '🎉 🎬 🎮 🎵 🎸 🎨 📷 ⚽ 🎣 🏕️ 🏖️ 🏨 🎟️'],
+  ['Compras e presentes', '🛍️ 👕 👟 👜 💍 ⌚ 🎁 📦 💐'],
+  ['Família e outros', '👶 🧸 👵 👪 🐾 🐶 🐱 🎂 💒 ⛪ 🙏 ❤️ ⭐ 🌎 🚨 📌'],
+].map(([nome, icones]) => ({ nome, icones: icones.split(' ') }));
 const CARD_COLORS = ['#6a4ce2','#257de0','#0f5b4a','#d0451b','#1c1b18','#c2185b','#8a6d1f'];
 
 const NAV = [
@@ -2282,11 +2296,14 @@ function openPagarFatura(parcial = false) {
 function openCategoria(id) {
   const c = id ? db.categorias.find((x) => x.id === id) : null;
   const icone = c?.icone || '🧾';
-  openForm({
+  // Ícone gravado que não está na lista (dados importados) continua disponível
+  const grupos = EMOJIS.some((g) => g.icones.includes(icone)) ? EMOJIS : [{ nome: 'Atual', icones: [icone] }, ...EMOJIS];
+  const opt = (e) => `<label><input type="radio" name="icone" value="${esc(e)}" ${e === icone ? 'checked' : ''} aria-label="${esc(e)}">${esc(e)}</label>`;
+  const form = openForm({
     title: c ? 'Editar categoria' : 'Nova categoria',
     body: `<label class="field"><span>Nome</span><input class="input" name="nome" required maxlength="40" autofocus value="${esc(c?.nome || '')}"></label>
       <div class="field"><span>Tipo</span><div class="seg"><label><input type="radio" name="tipo" value="despesa" ${!c || c.tipo === 'despesa' ? 'checked' : ''} ${c ? 'disabled' : ''}>Despesa</label><label><input type="radio" name="tipo" value="receita" ${c?.tipo === 'receita' ? 'checked' : ''} ${c ? 'disabled' : ''}>Receita</label></div></div>
-      <fieldset><legend>Ícone</legend><div class="emoji-grid" style="margin-top:6px">${[...new Set([icone, ...EMOJIS])].map((e) => `<label><input type="radio" name="icone" value="${e}" ${e === icone ? 'checked' : ''} aria-label="${e}">${e}</label>`).join('')}</div></fieldset>`,
+      <fieldset class="emoji-box"><legend>Ícone <span class="emoji-atual" data-icone-atual aria-hidden="true">${esc(icone)}</span></legend>${grupos.map((g) => `<p>${g.nome}</p><div class="emoji-grid">${g.icones.map(opt).join('')}</div>`).join('')}</fieldset>`,
     onSubmit: (f) => {
       const nome = f.nome.value.trim();
       const tipo = c ? c.tipo : f.querySelector('[name=tipo]:checked').value;
@@ -2297,6 +2314,7 @@ function openCategoria(id) {
       mutate(() => { if (c) Object.assign(c, { nome, icone: ic }); else db.categorias.push({ id: uid(), nome, tipo, icone: ic }); }, c ? 'Categoria atualizada.' : 'Categoria criada.');
     },
   });
+  form.addEventListener('change', (e) => { if (e.target.name === 'icone') form.querySelector('[data-icone-atual]').textContent = e.target.value; });
 }
 
 async function deleteCategoria(id) {

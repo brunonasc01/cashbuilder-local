@@ -106,6 +106,8 @@ Mudança incompatível no schema exige migração em `normalizeDb`.
 
 **Ícone da conta**: logo do banco reconhecido em `instituicao` ou, se vazia, no nome da conta (exceto tipo carteira), por palavra inteira, sem diferenciar maiúsculas e acentos. Sem correspondência, usa 🏦. O campo continua livre, com sugestões e prévia do ícone. Nada é gravado: o ícone é derivado do texto. Banco novo entra em `BANCOS`.
 
+**Ícone da categoria**: emoji escolhido em uma lista agrupada por tema (`EMOJIS`, em `js/utils.js`). São caracteres Unicode desenhados pela fonte do sistema, sem arquivos de imagem. Não repita um emoji entre grupos.
+
 **Exclusões**
 - Conta: exclui os lançamentos dela, inclusive transferências e pagamentos de fatura; cartões ligados passam para a primeira conta.
 - Cartão: exclui as compras e os pagamentos dele.
