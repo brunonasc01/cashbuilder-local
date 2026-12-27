@@ -47,3 +47,10 @@
 .fat-tabs button[aria-pressed="true"] { border-color: var(--brand); background: var(--brand-soft); }
 .fat-summary { display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 16px; }
 .fat-summary .v { font-size: 1.9rem; font-weight: 750; letter-spacing: -.02em; }
+.compras-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.compras-head .btn { display: none; min-height: 40px; }
+/* No celular o cabeçalho da tabela some: o botão assume a ordenação e o toque na linha edita */
+@media (max-width: 720px) {
+  .compras-head .btn { display: inline-flex; }
+  .tx-table .act-edit { display: none; }
+}

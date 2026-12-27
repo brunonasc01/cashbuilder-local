@@ -10,7 +10,8 @@ VIEWS.cartoes = () => {
   const f = getFatura(card, key);
   const usado = limiteUsado(card);
   const keys = Array.from({ length: 7 }, (_, i) => addYM(key, i - 3));
-  const itens = [...f.itens].sort((a, b) => b.data.localeCompare(a.data));
+  const { key: sKey, dir: sDir } = ui.faturaSort;
+  const itens = sortTx([...f.itens], sKey === 'valor' ? (t) => t.valor : SORTERS[sKey], sDir);
   return `<div class="page-head"><div class="grow"><h1>Cartões de crédito</h1><p>Escolha um cartão e navegue pelas faturas.</p></div>
     <button class="btn" data-act="newCartao">Novo cartão</button></div>
   <div class="cc-strip" role="group" aria-label="Cartões">
@@ -45,11 +46,35 @@ VIEWS.cartoes = () => {
         <div class="grow"><strong>${esc(p.descricao)}</strong><small>debitado de ${esc(getConta(p.contaId)?.nome || '—')}</small></div>
         <span class="num">${money(p.valor)}</span>
         <button class="btn sm ghost" data-act="delPagamento" data-id="${p.id}" aria-label="Estornar ${esc(money(p.valor))} de ${fmtDate(p.data)}">Estornar</button></li>`).join('')}</ul></div>` : ''}
-    ${itens.length ? `<ul class="list">${itens.map((t) => `
-      <li data-act="editTx" data-id="${t.id}" style="cursor:pointer"><span class="ico">${getCat(t.categoriaId).icone}</span>
-        <div class="grow"><strong>${esc(descLabel(t))}</strong><small>${fmtDate(t.data)} · ${esc(getCat(t.categoriaId).nome)} ${(t.tags || []).map((g) => `<span class="tag">#${esc(g)}</span>`).join('')}</small></div>
-        <span class="num neg">${money(t.valor)}</span></li>`).join('')}</ul>`
+    ${itens.length ? comprasFatura(itens)
       : `<div class="empty"><div class="big">🧾</div><h3>Nenhuma compra nesta fatura</h3></div>`}
   </section>
   <p class="small muted" style="margin-top:12px">Melhor dia de compra: dia ${card.fechamento} (compras a partir do fechamento vão para a fatura seguinte). Limite usado: ${money(usado)}.</p>`;
 };
+
+/* Compras da fatura, na mesma tabela da tela de Lançamentos. */
+function comprasFatura(itens) {
+  const th = (k, label, cls) => thSort(ui.faturaSort, 'sortFatura', k, label, cls);
+  const { key, dir } = ui.faturaSort;
+  const ordem = key !== 'data' ? '' : dir < 0 ? ': mais recentes' : ': mais antigas';
+  const body = itens.map((t) => {
+    const c = getCat(t.categoriaId);
+    const tags = (t.tags || []).map((g) => `<span class="tag">#${esc(g)}</span>`).join('');
+    const fixa = t.grupo?.modo === 'fixa' ? '↻ fixa ' : '';
+    return `<tr data-act="editTx" data-id="${t.id}">
+      <td class="c-date num">${fmtDay(t.data)}</td>
+      <td class="c-desc"><div class="desc"><span class="ico" aria-hidden="true">${c.icone}</span><div style="min-width:0">
+        <button class="linkish" data-act="editTx" data-id="${t.id}"><strong>${esc(descLabel(t))}</strong></button>
+        <small><span class="m-only">${fmtDay(t.data)} · ${esc(c.nome)} </span>${fixa}${tags}</small></div></div></td>
+      <td class="c-cat">${esc(c.nome)}</td>
+      <td class="c-val r num neg">${signed(t.valor, t.tipo)}</td>
+      <td class="c-act r"><button class="icon-btn act-edit" data-act="editTx" data-id="${t.id}" aria-label="Editar ${esc(t.descricao)}"><svg><use href="#i-edit"/></svg></button><button class="icon-btn" data-act="delTx" data-id="${t.id}" aria-label="Excluir ${esc(t.descricao)}"><svg><use href="#i-trash"/></svg></button></td>
+    </tr>`;
+  }).join('');
+  return `<div class="compras-head"><h3>Compras <span class="muted">(${itens.length})</span></h3>
+      <button class="btn sm" data-act="sortFatura" data-k="data" aria-label="Ordenar por data${ordem}">Data${ordem} <span aria-hidden="true">${ordem ? (dir < 0 ? '▼' : '▲') : '↕'}</span></button></div>
+    <div class="table-wrap"><table class="tx-table">
+      <thead><tr>${th('data', 'Data')}${th('descricao', 'Descrição')}${th('categoria', 'Categoria')}${th('valor', 'Valor', 'r')}<th class="r">Ações</th></tr></thead>
+      <tbody>${body}</tbody>
+    </table></div>`;
+}

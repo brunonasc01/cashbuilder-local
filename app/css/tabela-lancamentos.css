@@ -13,6 +13,7 @@ th .arrow { opacity: .35; font-size: .9em; }
 th[aria-sort] .arrow { opacity: 1; color: var(--brand); }
 th.r, td.r { text-align: right; }
 th.c, td.c { text-align: center; }
+td.c-act { white-space: nowrap; }
 tbody tr { cursor: pointer; transition: background .1s; }
 tbody tr:hover { background: var(--surface-2); }
 tfoot td { font-weight: 700; border-bottom: 0; }

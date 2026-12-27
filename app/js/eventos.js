@@ -11,7 +11,7 @@ const ACTIONS = {
     if (t) mutate(() => { t.pago = el.checked; }, el.checked ? `“${t.descricao}” marcado como ${t.tipo === 'receita' ? 'recebido' : 'pago'}.` : null);
   },
   fTipo: (el) => { ui.f.tipo = el.dataset.v; ui.page = 1; render(); },
-  sort: (el) => { const k = el.dataset.k; ui.sort = { key: k, dir: ui.sort.key === k ? -ui.sort.dir : (k === 'descricao' || k === 'categoria' || k === 'origem' ? 1 : -1) }; $('#tx-list').innerHTML = txList(); $(`[data-act=sort][data-k=${k}]`)?.focus(); },
+  sort: (el) => { const k = el.dataset.k; ui.sort = nextSort(ui.sort, k); $('#tx-list').innerHTML = txList(); $(`[data-act=sort][data-k=${k}]`)?.focus(); },
   page: (el) => { ui.page = Number(el.dataset.p); $('#tx-list').innerHTML = txList(); $('#tx-list').scrollIntoView({ block: 'start', behavior: 'smooth' }); },
   clearFilters: () => { ui.f = { tipo: 'todos', q: '', origem: '', tag: '', status: '' }; render(); },
   csv: () => exportCsv(filteredTx().sort((a, b) => a.data.localeCompare(b.data))),
@@ -22,6 +22,13 @@ const ACTIONS = {
   editCartao: (el) => openCartao(el.dataset.id),
   selCard: (el) => { ui.cardSel = el.dataset.id; render(); },
   selFatura: (el) => { ui.faturaSel = el.dataset.k; render(); },
+  sortFatura: (el) => {
+    const k = el.dataset.k;
+    ui.faturaSort = nextSort(ui.faturaSort, k);
+    render();
+    // No celular o cabeçalho da tabela fica oculto e o botão "Data" o substitui: foca o que estiver visível.
+    $$(`[data-act=sortFatura][data-k=${k}]`).find((b) => b.offsetParent)?.focus({ preventScroll: true });
+  },
   newCompra: () => {
     const card = getCartao(ui.cardSel), key = ui.faturaSel || ui.month;
     openTx({ tipo: 'despesa', preset: { origem: 'cartao:' + card.id, fatura: key } });

@@ -90,6 +90,7 @@ Mudança incompatível no schema exige migração em `normalizeDb`.
 - Compra no dia do fechamento ou depois vai para a fatura seguinte. Se `vencimento <= fechamento`, soma mais um mês. O usuário pode escolher outra fatura.
 - Status: vazia, paga, vencida, parcial, fechada, aberta (nessa precedência).
 - Pagar quita o restante; abater paga uma parte e libera limite na hora. O valor não pode passar do que falta. Estornar remove o pagamento.
+- As compras da fatura usam a tabela de Lançamentos: data, descrição, categoria, valor e ações (editar, excluir), com ordenação por coluna (não é gravada; padrão: mais recentes primeiro). No celular, sem cabeçalho, um botão ordena por data e tocar na linha edita.
 - Limite usado: todas as compras do cartão, inclusive parcelas futuras, menos os pagamentos.
 
 **Lançamentos**

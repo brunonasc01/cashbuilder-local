@@ -56,11 +56,19 @@ const SORTERS = {
   pago: (t) => (t.pago ? 1 : 0),
 };
 
+/* Cabeçalho de coluna ordenável, usado em Lançamentos e na fatura do cartão. */
+function thSort(sort, act, k, label, cls = '') {
+  const active = sort.key === k;
+  const aria = active ? ` aria-sort="${sort.dir > 0 ? 'ascending' : 'descending'}"` : '';
+  return `<th class="${cls}"${aria}><button data-act="${act}" data-k="${k}">${label}<span class="arrow" aria-hidden="true">${active ? (sort.dir > 0 ? '▲' : '▼') : '↕'}</span></button></th>`;
+}
+const nextSort = (sort, k) => ({ key: k, dir: sort.key === k ? -sort.dir : (k === 'descricao' || k === 'categoria' || k === 'origem' ? 1 : -1) });
+const sortTx = (rows, f, dir) => rows.sort((a, b) => { const x = f(a), y = f(b); return (x < y ? -1 : x > y ? 1 : 0) * dir; });
+
 function txList() {
   const rows = filteredTx();
   const { key, dir } = ui.sort;
-  const f = SORTERS[key];
-  rows.sort((a, b) => { const x = f(a), y = f(b); return (x < y ? -1 : x > y ? 1 : 0) * dir; });
+  sortTx(rows, SORTERS[key], dir);
   const totalPages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   ui.page = clamp(ui.page, 1, totalPages);
   const pageRows = rows.slice((ui.page - 1) * PAGE_SIZE, ui.page * PAGE_SIZE);
@@ -74,11 +82,7 @@ function txList() {
       ${filtered ? '<button class="btn" data-act="clearFilters">Limpar filtros</button>' : ''}</div>`;
   }
 
-  const th = (k, label, cls = '') => {
-    const active = ui.sort.key === k;
-    const aria = active ? ` aria-sort="${ui.sort.dir > 0 ? 'ascending' : 'descending'}"` : '';
-    return `<th class="${cls}"${aria}><button data-act="sort" data-k="${k}">${label}<span class="arrow" aria-hidden="true">${active ? (ui.sort.dir > 0 ? '▲' : '▼') : '↕'}</span></button></th>`;
-  };
+  const th = (k, label, cls) => thSort(ui.sort, 'sort', k, label, cls);
 
   const body = pageRows.map((t) => {
     const isPag = isInterno(t);

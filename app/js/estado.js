@@ -13,6 +13,7 @@ const ui = {
   page: 1,
   cardSel: null,
   faturaSel: null,
+  faturaSort: { key: 'data', dir: -1 },
 };
 
 /* Persistência: localStorage (sempre) + arquivo vinculado (File System Access API) quando houver. */
