@@ -7,13 +7,20 @@ App de finanças pessoais em pt-BR, 100% offline, em JavaScript puro e sem depen
 ## Fluxo de trabalho
 
 1. Edite somente em `app/`. Nunca edite o `index.html` da raiz: é gerado. Ele é versionado, então deve ir no commit junto com `app/`.
-2. Rode `python build.py` depois de cada mudança.
-3. Leia só os arquivos da área alterada (mapa abaixo), não o HTML gerado.
-4. Arquivo novo em `app/css` ou `app/js` precisa de uma linha `/* @include caminho */` em `app/template.html`. O build falha se faltar.
+2. Incremente a versão em toda alteração do app, sem esperar o usuário pedir (regra abaixo).
+3. Rode `python build.py` depois de cada mudança.
+4. Leia só os arquivos da área alterada (mapa abaixo), não o HTML gerado.
+5. Arquivo novo em `app/css` ou `app/js` precisa de uma linha `/* @include caminho */` em `app/template.html`. O build falha se faltar.
 
 O app Vue antigo e a pasta `prototipo/` foram removidos em 2026-12-25 e existem só no histórico do Git.
 
-**Versão atual: 1.0.0.** Fica em `APP_VERSION` (`js/utils.js`) e aparece no rodapé do menu lateral e em Ajustes. É a versão do app, independente do `meta.schema` dos dados. Ao mudá-la, atualize também esta linha.
+**Versão atual: 1.1.0.** Fica em `APP_VERSION` (`js/utils.js`) e aparece no rodapé do menu lateral e em Ajustes. É a versão do app, independente do `meta.schema` dos dados. Ao mudá-la, atualize também esta linha.
+
+Como incrementar (X.Y.Z), uma vez por alteração pedida, no mesmo commit dela:
+- **Z**: correção ou ajuste sem função nova (1.1.0 → 1.1.1).
+- **Y**: função nova ou mudança de comportamento compatível; zera o Z (1.1.1 → 1.2.0).
+- **X**: mudança incompatível com os dados existentes; zera Y e Z.
+- Mudança só de documentação, que não altera o `index.html`, não muda a versão.
 
 ## Mapa de `app/`
 
